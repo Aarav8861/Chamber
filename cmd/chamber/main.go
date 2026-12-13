@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/Aarav8861/Chamber/internal/proxy"
+	"github.com/Aarav8861/Chamber/internal/security"
 )
 
 func envOrDefault(key, fallback string) string {
@@ -40,8 +42,16 @@ func main() {
 		})
 	})
 
-	// All other routes pass through CHAMBER's MCP proxy pipeline.
-	mux.Handle("/", mcpProxy)
+	allowedOrigins := strings.Split(envOrDefault("CHAMBER_ALLOWED_ORIGINS", "http://localhost:3000"), ",")
+	requireOrigin := strings.EqualFold(envOrDefault("CHAMBER_REQUIRE_ORIGIN", "false"), "true")
+
+	guardedProxy := security.NewTransportGuard(mcpProxy, security.TransportConfig{
+		AllowedOrigins: allowedOrigins,
+		RequireOrigin:  requireOrigin,
+	})
+
+	// All other routes pass through CHAMBER's MCP security + proxy pipeline.
+	mux.Handle("/", guardedProxy)
 
 	srv := &http.Server{
 		Addr:              listenAddr,
