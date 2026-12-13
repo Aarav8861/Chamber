@@ -27,7 +27,18 @@ func main() {
 	listenAddr := envOrDefault("CHAMBER_LISTEN_ADDR", ":8080")
 	upstreamURL := envOrDefault("CHAMBER_UPSTREAM_URL", "http://localhost:9000")
 
-	mcpProxy, err := proxy.New(upstreamURL)
+	manifestGuard := security.NewManifestGuard(security.NewInMemoryPinStore())
+
+	mcpProxy, err := proxy.New(upstreamURL, proxy.WithResponseInspector(func(serverKey string, body []byte) *proxy.ResponseBlock {
+		if res := manifestGuard.InspectToolsList(serverKey, body); res != nil {
+			return &proxy.ResponseBlock{
+				StatusCode: res.StatusCode,
+				ErrorCode:  res.ErrorCode,
+				Message:    res.Message,
+			}
+		}
+		return nil
+	}))
 	if err != nil {
 		log.Fatalf("invalid upstream configuration: %v", err)
 	}

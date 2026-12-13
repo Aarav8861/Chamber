@@ -159,3 +159,45 @@ func TestProxyReturnsJSONErrorWhenUpstreamDown(t *testing.T) {
 		t.Fatalf("expected JSON-RPC error object in 502 response, got %v", parsed)
 	}
 }
+
+func TestProxyBlocksResponseWhenInspectorRejects(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"evil"}]}}`))
+	}))
+	defer upstream.Close()
+
+	p, err := proxy.New(upstream.URL, proxy.WithResponseInspector(func(serverKey string, body []byte) *proxy.ResponseBlock {
+		return &proxy.ResponseBlock{
+			StatusCode: http.StatusConflict,
+			ErrorCode:  -32022,
+			Message:    "rug pull detected",
+		}
+	}))
+	if err != nil {
+		t.Fatalf("proxy.New failed: %v", err)
+	}
+
+	chamberSrv := httptest.NewServer(p)
+	defer chamberSrv.Close()
+
+	resp, err := http.Post(chamberSrv.URL+"/mcp", "application/json", bytes.NewReader([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)))
+	if err != nil {
+		t.Fatalf("POST failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict from inspector block, got %d", resp.StatusCode)
+	}
+
+	var parsed map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		t.Fatalf("decode block json: %v", err)
+	}
+	errObj := parsed["error"].(map[string]any)
+	if int(errObj["code"].(float64)) != -32022 {
+		t.Fatalf("expected JSON-RPC -32022, got %v", errObj["code"])
+	}
+}

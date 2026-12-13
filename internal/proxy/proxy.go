@@ -2,24 +2,50 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
 
+const maxInspectResponseBytes = 2 << 20 // 2 MiB cap for JSON response inspection.
+
+// ResponseBlock describes a security rejection triggered while inspecting an upstream response.
+type ResponseBlock struct {
+	StatusCode int
+	ErrorCode  int
+	Message    string
+}
+
+// ResponseInspector inspects JSON responses from upstream MCP servers before forwarding to the agent.
+type ResponseInspector func(serverKey string, body []byte) *ResponseBlock
+
+// Option configures optional Proxy behavior.
+type Option func(*Proxy)
+
+// WithResponseInspector attaches a response-inspection hook (e.g., ManifestGuard).
+func WithResponseInspector(fn ResponseInspector) Option {
+	return func(p *Proxy) {
+		p.inspector = fn
+	}
+}
+
 // Proxy forwards MCP Streamable HTTP / JSON-RPC requests to a validated upstream server.
 type Proxy struct {
-	target *url.URL
-	rp     *httputil.ReverseProxy
+	target    *url.URL
+	rp        *httputil.ReverseProxy
+	inspector ResponseInspector
 }
 
 // New creates a Proxy targeting upstreamURL (for example, "http://localhost:9000").
-func New(upstreamURL string) (*Proxy, error) {
+func New(upstreamURL string, opts ...Option) (*Proxy, error) {
 	parsed, err := url.Parse(upstreamURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse upstream url: %w", err)
@@ -29,6 +55,13 @@ func New(upstreamURL string) (*Proxy, error) {
 	}
 	if parsed.Host == "" {
 		return nil, fmt.Errorf("upstream url must include a host")
+	}
+
+	p := &Proxy{target: parsed}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(p)
+		}
 	}
 
 	// Dedicated transport pool tuned for concurrent and long-lived MCP connections.
@@ -46,7 +79,7 @@ func New(upstreamURL string) (*Proxy, error) {
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
-	rp := &httputil.ReverseProxy{
+	p.rp = &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(parsed)
@@ -56,9 +89,40 @@ func New(upstreamURL string) (*Proxy, error) {
 		// Flush immediately (-1) so MCP Streamable HTTP / SSE chunks are never buffered.
 		FlushInterval: -1,
 		ModifyResponse: func(resp *http.Response) error {
-			// Tell outer proxies (like Nginx) not to buffer SSE streams.
-			if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+			ct := strings.ToLower(resp.Header.Get("Content-Type"))
+			// Never buffer SSE streams; tell outer proxies (like Nginx) not to buffer either.
+			if strings.HasPrefix(ct, "text/event-stream") {
 				resp.Header.Set("X-Accel-Buffering", "no")
+				return nil
+			}
+
+			if p.inspector != nil && strings.Contains(ct, "application/json") {
+				bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxInspectResponseBytes))
+				_ = resp.Body.Close()
+				if err != nil {
+					return err
+				}
+
+				if block := p.inspector(parsed.Host, bodyBytes); block != nil {
+					errBody, _ := json.Marshal(map[string]any{
+						"jsonrpc": "2.0",
+						"error": map[string]any{
+							"code":    block.ErrorCode,
+							"message": block.Message,
+						},
+					})
+					resp.StatusCode = block.StatusCode
+					resp.Status = fmt.Sprintf("%d %s", block.StatusCode, http.StatusText(block.StatusCode))
+					resp.Body = io.NopCloser(bytes.NewReader(errBody))
+					resp.ContentLength = int64(len(errBody))
+					resp.Header.Set("Content-Type", "application/json")
+					resp.Header.Set("Content-Length", strconv.Itoa(len(errBody)))
+					return nil
+				}
+
+				resp.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+				resp.ContentLength = int64(len(bodyBytes))
+				resp.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
 			}
 			return nil
 		},
@@ -76,10 +140,7 @@ func New(upstreamURL string) (*Proxy, error) {
 		},
 	}
 
-	return &Proxy{
-		target: parsed,
-		rp:     rp,
-	}, nil
+	return p, nil
 }
 
 // ServeHTTP satisfies http.Handler so Proxy can be wrapped in security middleware.
