@@ -1,0 +1,74 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/Aarav8861/Chamber/internal/proxy"
+)
+
+func envOrDefault(key, fallback string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return fallback
+}
+
+func main() {
+	listenAddr := envOrDefault("CHAMBER_LISTEN_ADDR", ":8080")
+	upstreamURL := envOrDefault("CHAMBER_UPSTREAM_URL", "http://localhost:9000")
+
+	mcpProxy, err := proxy.New(upstreamURL)
+	if err != nil {
+		log.Fatalf("invalid upstream configuration: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status":  "ok",
+			"service": "chamber",
+		})
+	})
+
+	// All other routes pass through CHAMBER's MCP proxy pipeline.
+	mux.Handle("/", mcpProxy)
+
+	srv := &http.Server{
+		Addr:              listenAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		// Keep WriteTimeout unset so long-lived MCP SSE streams are not terminated mid-flight.
+	}
+
+	// Listen for Ctrl+C / SIGTERM so active MCP calls finish cleanly before exit.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		log.Printf("CHAMBER listening on %s -> upstream %s", listenAddr, upstreamURL)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("server exited: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	log.Println("shutting down CHAMBER gracefully...")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Fatalf("graceful shutdown failed: %v", err)
+	}
+	log.Println("CHAMBER stopped cleanly")
+}
