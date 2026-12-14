@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Aarav8861/Chamber/internal/auth"
+	"github.com/Aarav8861/Chamber/internal/policy"
 	"github.com/Aarav8861/Chamber/internal/proxy"
 	"github.com/Aarav8861/Chamber/internal/security"
 )
@@ -53,10 +55,29 @@ func main() {
 		})
 	})
 
+	var pipeline http.Handler = mcpProxy
+
+	policyPath := envOrDefault("CHAMBER_POLICY_PATH", "policies/chamber.rego")
+	opaEngine, err := policy.NewEngineFromFile(context.Background(), policyPath)
+	if err != nil {
+		log.Fatalf("failed to load OPA policy %q: %v", policyPath, err)
+	}
+	pipeline = policy.Middleware(opaEngine, pipeline)
+
+	if jwtSecret := os.Getenv("CHAMBER_JWT_SECRET"); jwtSecret != "" {
+		verifier, err := auth.NewVerifier(jwtSecret)
+		if err != nil {
+			log.Fatalf("invalid JWT config: %v", err)
+		}
+		pipeline = auth.Middleware(verifier, pipeline)
+	} else {
+		log.Println("WARNING: CHAMBER_JWT_SECRET not set; running without JWT enforcement (dev mode only)")
+	}
+
 	allowedOrigins := strings.Split(envOrDefault("CHAMBER_ALLOWED_ORIGINS", "http://localhost:3000"), ",")
 	requireOrigin := strings.EqualFold(envOrDefault("CHAMBER_REQUIRE_ORIGIN", "false"), "true")
 
-	guardedProxy := security.NewTransportGuard(mcpProxy, security.TransportConfig{
+	guardedProxy := security.NewTransportGuard(pipeline, security.TransportConfig{
 		AllowedOrigins: allowedOrigins,
 		RequireOrigin:  requireOrigin,
 	})
