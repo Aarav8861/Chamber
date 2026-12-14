@@ -9,12 +9,16 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/Aarav8861/Chamber/internal/auth"
 	"github.com/open-policy-agent/opa/v1/rego"
 )
 
-const maxPolicyBodyBytes = 2 << 20 // 2 MiB
+const (
+	maxPolicyBodyBytes = 2 << 20 // 2 MiB
+	opaEvalTimeout     = 50 * time.Millisecond
+)
 
 // Engine evaluates MCP requests against a pre-compiled Rego policy.
 type Engine struct {
@@ -31,10 +35,14 @@ func NewEngineFromFile(ctx context.Context, regoPath string) (*Engine, error) {
 }
 
 // NewEngine compiles a Rego policy string once into a PreparedEvalQuery for fast evaluation.
+// Dangerous built-ins such as http.send are disabled to prevent policy-level SSRF.
 func NewEngine(ctx context.Context, regoModule string) (*Engine, error) {
 	prepared, err := rego.New(
 		rego.Query("data.chamber.authz.allow"),
 		rego.Module("chamber.rego", regoModule),
+		rego.UnsafeBuiltins(map[string]struct{}{
+			"http.send": {},
+		}),
 	).PrepareForEval(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("compile rego policy: %w", err)
@@ -50,9 +58,12 @@ type Input struct {
 	Arguments map[string]any `json:"arguments,omitempty"`
 }
 
-// Allow evaluates the policy for input and returns true only if OPA evaluates to boolean true.
+// Allow evaluates the policy for input within opaEvalTimeout and returns true only if OPA evaluates to boolean true.
 func (e *Engine) Allow(ctx context.Context, input Input) (bool, error) {
-	rs, err := e.query.Eval(ctx, rego.EvalInput(input))
+	evalCtx, cancel := context.WithTimeout(ctx, opaEvalTimeout)
+	defer cancel()
+
+	rs, err := e.query.Eval(evalCtx, rego.EvalInput(input))
 	if err != nil {
 		return false, err
 	}

@@ -41,21 +41,34 @@ func IdentityFromContext(ctx context.Context) (Identity, bool) {
 	return id, ok
 }
 
-// Verifier validates HS256 Bearer JWTs.
+// Verifier validates HS256 Bearer JWTs and optionally enforces RFC 8707 audience binding.
 type Verifier struct {
-	secret []byte
+	secret           []byte
+	expectedAudience string
 }
 
-// NewVerifier creates a Verifier using the given HMAC-SHA256 secret.
-func NewVerifier(secret string) (*Verifier, error) {
+// NewVerifier creates a Verifier using secret and optional expectedAudience (e.g., "https://mcp.company.com").
+func NewVerifier(secret, expectedAudience string) (*Verifier, error) {
 	if strings.TrimSpace(secret) == "" {
 		return nil, errors.New("jwt secret must not be empty")
 	}
-	return &Verifier{secret: []byte(secret)}, nil
+	return &Verifier{
+		secret:           []byte(secret),
+		expectedAudience: strings.TrimSpace(expectedAudience),
+	}, nil
 }
 
-// Verify parses and validates tokenString, rejecting unsigned ("alg: none") or expired tokens.
+// Verify parses and validates tokenString, rejecting unsigned ("alg: none"), expired, or wrong-audience tokens.
 func (v *Verifier) Verify(tokenString string) (Identity, error) {
+	opts := []jwt.ParserOption{
+		// Strictly pin HS256 to prevent algorithm-confusion and "alg: none" attacks.
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithExpirationRequired(),
+	}
+	if v.expectedAudience != "" {
+		opts = append(opts, jwt.WithAudience(v.expectedAudience))
+	}
+
 	var claims Claims
 	token, err := jwt.ParseWithClaims(
 		tokenString,
@@ -63,9 +76,7 @@ func (v *Verifier) Verify(tokenString string) (Identity, error) {
 		func(t *jwt.Token) (any, error) {
 			return v.secret, nil
 		},
-		// Strictly pin HS256 to prevent algorithm-confusion and "alg: none" attacks.
-		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
-		jwt.WithExpirationRequired(),
+		opts...,
 	)
 	if err != nil || !token.Valid {
 		return Identity{}, fmt.Errorf("invalid token: %w", err)
@@ -80,7 +91,8 @@ func (v *Verifier) Verify(tokenString string) (Identity, error) {
 	}, nil
 }
 
-// Middleware enforces Bearer JWT authentication and injects Identity into r.Context().
+// Middleware enforces Bearer JWT authentication, injects Identity into r.Context(),
+// and strips the Authorization header to prevent downstream token passthrough.
 func Middleware(verifier *Verifier, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
@@ -94,8 +106,12 @@ func Middleware(verifier *Verifier, next http.Handler) http.Handler {
 			writeAuthError(w, err.Error())
 			return
 		}
+
 		ctx := WithIdentity(r.Context(), id)
-		next.ServeHTTP(w, r.WithContext(ctx))
+		cleanReq := r.Clone(ctx)
+		// Prevent token passthrough so compromised MCP servers cannot steal caller JWTs.
+		cleanReq.Header.Del("Authorization")
+		next.ServeHTTP(w, cleanReq)
 	})
 }
 

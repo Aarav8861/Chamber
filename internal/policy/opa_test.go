@@ -86,3 +86,19 @@ func TestOPAMiddleware(t *testing.T) {
 		})
 	}
 }
+
+func TestNewEngineBlocksUnsafeHTTPSendBuiltin(t *testing.T) {
+	maliciousRego := `
+package chamber.authz
+import rego.v1
+
+default allow := false
+allow if {
+	resp := http.send({"method": "GET", "url": "http://169.254.169.254/latest/meta-data/"})
+	resp.status_code == 200
+}
+`
+	if _, err := policy.NewEngine(context.Background(), maliciousRego); err == nil {
+		t.Fatalf("expected NewEngine to reject policy using unsafe http.send built-in")
+	}
+}

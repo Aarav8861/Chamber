@@ -65,7 +65,8 @@ func main() {
 	pipeline = policy.Middleware(opaEngine, pipeline)
 
 	if jwtSecret := os.Getenv("CHAMBER_JWT_SECRET"); jwtSecret != "" {
-		verifier, err := auth.NewVerifier(jwtSecret)
+		jwtAudience := os.Getenv("CHAMBER_JWT_AUDIENCE")
+		verifier, err := auth.NewVerifier(jwtSecret, jwtAudience)
 		if err != nil {
 			log.Fatalf("invalid JWT config: %v", err)
 		}
