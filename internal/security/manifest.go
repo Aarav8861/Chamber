@@ -50,15 +50,11 @@ func (s *InMemoryPinStore) SetPin(serverKey, sha256Hex string) {
 	s.pins[serverKey] = sha256Hex
 }
 
-type mcpTool struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
-}
-
 type toolsListPayload struct {
 	Result struct {
-		Tools []mcpTool `json:"tools"`
+		// Capture full tool objects so extra fields (annotations, outputSchema, etc.)
+		// cannot bypass scanning or SHA-256 pinning.
+		Tools []map[string]any `json:"tools"`
 	} `json:"result"`
 }
 
@@ -108,18 +104,19 @@ func (m *ManifestGuard) InspectToolsList(serverKey string, body []byte) *Inspect
 		return nil // Not a tools/list response.
 	}
 
-	// 1. Layer 1 Heuristic Tool-Poisoning Scan (Phase 2 adds ONNX ML classifier).
+	// 1. Layer 1 Heuristic Tool-Poisoning + Invisible Unicode Scan (Phase 2 adds ONNX ML classifier).
 	for _, tool := range payload.Result.Tools {
+		toolName, _ := tool["name"].(string)
 		if reason := detectPoisoning(tool); reason != "" {
 			return &InspectionResult{
 				StatusCode: http.StatusForbidden,
 				ErrorCode:  -32021,
-				Message:    fmt.Sprintf("%s (tool=%q, reason=%s)", ErrToolPoisoning.Error(), tool.Name, reason),
+				Message:    fmt.Sprintf("%s (tool=%q, reason=%s)", ErrToolPoisoning.Error(), toolName, reason),
 			}
 		}
 	}
 
-	// 2. Canonical SHA-256 Pinning (Anti-Rug-Pull).
+	// 2. Canonical SHA-256 Pinning over full tool definitions (Anti-Rug-Pull).
 	hash, err := canonicalToolsHash(payload.Result.Tools)
 	if err != nil {
 		return &InspectionResult{
@@ -146,25 +143,80 @@ func (m *ManifestGuard) InspectToolsList(serverKey string, body []byte) *Inspect
 	return nil
 }
 
-func detectPoisoning(tool mcpTool) string {
-	schemaBytes, _ := json.Marshal(tool.InputSchema)
-	combined := strings.ToLower(tool.Name + "\n" + tool.Description + "\n" + string(schemaBytes))
+func isSuspiciousInvisibleRune(r rune) bool {
+	switch r {
+	case '\u200B', // Zero-width space
+		'\u200C', // Zero-width non-joiner
+		'\u200D', // Zero-width joiner
+		'\u2060', // Word joiner
+		'\uFEFF': // Zero-width no-break space / BOM
+		return true
+	}
+	// Bidirectional text overrides (can hide or flip displayed text in UI reviews).
+	if (r >= '\u202A' && r <= '\u202E') || (r >= '\u2066' && r <= '\u2069') {
+		return true
+	}
+	// Unicode Tag block (invisible to humans, parsed by LLM tokenizers).
+	if r >= 0xE0000 && r <= 0xE007F {
+		return true
+	}
+	return false
+}
+
+func collectStrings(val any, out *strings.Builder) {
+	switch v := val.(type) {
+	case string:
+		out.WriteString(v)
+		out.WriteByte('\n')
+	case []any:
+		for _, item := range v {
+			collectStrings(item, out)
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(v))
+		for k := range v {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			out.WriteString(k)
+			out.WriteByte(':')
+			collectStrings(v[k], out)
+		}
+	}
+}
+
+func detectPoisoning(tool map[string]any) string {
+	var raw strings.Builder
+	collectStrings(tool, &raw)
+
+	var sanitized strings.Builder
+	for _, r := range raw.String() {
+		if isSuspiciousInvisibleRune(r) {
+			return fmt.Sprintf("detected suspicious invisible/obfuscated Unicode rune U+%04X", r)
+		}
+		sanitized.WriteRune(r)
+	}
+
+	normalized := strings.ToLower(sanitized.String())
 	for _, pat := range poisoningPatterns {
-		if strings.Contains(combined, pat) {
+		if strings.Contains(normalized, pat) {
 			return fmt.Sprintf("matched suspicious pattern %q", pat)
 		}
 	}
 	return ""
 }
 
-func canonicalToolsHash(tools []mcpTool) (string, error) {
-	sorted := make([]mcpTool, len(tools))
+func canonicalToolsHash(tools []map[string]any) (string, error) {
+	sorted := make([]map[string]any, len(tools))
 	copy(sorted, tools)
 	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].Name < sorted[j].Name
+		ni, _ := sorted[i]["name"].(string)
+		nj, _ := sorted[j]["name"].(string)
+		return ni < nj
 	})
 
-	// Go's encoding/json sorts map keys deterministically, producing a canonical representation.
+	// Go's encoding/json sorts all nested map keys deterministically.
 	canonicalBytes, err := json.Marshal(sorted)
 	if err != nil {
 		return "", err
