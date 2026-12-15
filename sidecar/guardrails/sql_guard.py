@@ -1,10 +1,11 @@
-"""AST-based SQL security guard and automatic tenant-isolation rewriter using sqlglot."""
+"""AST-based SQL security guard and automatic tenant-isolation rewriter using sqlglot scopes."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import sqlglot
 from sqlglot import exp
+from sqlglot.optimizer.scope import build_scope
 
 
 class SQLPolicyViolation(ValueError):
@@ -26,7 +27,7 @@ def inspect_and_rewrite_sql(
     max_limit: int = 100,
     dialect: str = "postgres",
 ) -> SQLGuardResult:
-    """Parse raw_sql into an AST, allow only single SELECTs, and inject tenant_id + LIMIT."""
+    """Parse raw_sql into an AST, allow only single SELECTs, and isolate every table scope."""
     if not raw_sql or not raw_sql.strip():
         raise SQLPolicyViolation("empty SQL query")
     if not tenant_id or not tenant_id.strip():
@@ -48,26 +49,46 @@ def inspect_and_rewrite_sql(
             f"only read-only SELECT statements are allowed, got {type(stmt).__name__}"
         )
 
-    # Reject SELECT INTO or locking clauses / dangerous sub-expressions.
     if stmt.args.get("into") is not None:
         raise SQLPolicyViolation("SELECT INTO is not allowed")
 
-    # Inject/AND tenant_id = '<tenant_id>' into the WHERE clause at the AST level.
-    tenant_eq = exp.EQ(
-        this=exp.column(tenant_column),
-        expression=exp.Literal.string(tenant_id),
-    )
+    root_scope = build_scope(stmt)
+    if root_scope is None:
+        raise SQLPolicyViolation("unable to resolve SQL query scope")
 
-    existing_where = stmt.find(exp.Where)
-    if existing_where is not None:
-        # Wrap existing WHERE condition in parentheses so OR injection (e.g. "1=1 OR ...")
-        # cannot bypass the tenant filter.
-        combined = exp.and_(exp.Paren(this=existing_where.this), tenant_eq)
-        stmt.set("where", exp.Where(this=combined))
-    else:
-        stmt.set("where", exp.Where(this=tenant_eq))
+    # Walk main query, CTEs (WITH ...), and subqueries so no inner table scan escapes isolation.
+    for scope in root_scope.traverse():
+        if not isinstance(scope.expression, exp.Select):
+            continue
 
-    # Enforce or clamp LIMIT to prevent massive full-table exfiltration.
+        select_node = scope.expression
+        predicates: list[exp.Expression] = []
+        for alias, source_node in scope.sources.items():
+            if isinstance(source_node, exp.Table):
+                qualified_col = exp.Column(
+                    this=exp.Identifier(this=tenant_column),
+                    table=exp.Identifier(this=alias),
+                )
+                predicates.append(
+                    exp.EQ(this=qualified_col, expression=exp.Literal.string(tenant_id))
+                )
+
+        if not predicates:
+            continue
+
+        combined_tenant = predicates[0]
+        for pred in predicates[1:]:
+            combined_tenant = exp.and_(combined_tenant, pred)
+
+        existing_where = select_node.args.get("where")
+        if existing_where is not None:
+            # Wrap existing WHERE in parentheses so "1=1 OR ..." cannot bypass tenant isolation.
+            combined = exp.and_(exp.Paren(this=existing_where.this), combined_tenant)
+            select_node.set("where", exp.Where(this=combined))
+        else:
+            select_node.set("where", exp.Where(this=combined_tenant))
+
+    # Enforce or clamp outer LIMIT to prevent massive full-table exfiltration.
     existing_limit = stmt.args.get("limit")
     if existing_limit is None:
         stmt.set("limit", exp.Limit(expression=exp.Literal.number(max_limit)))
