@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -15,12 +16,23 @@ import (
 	"github.com/Aarav8861/Chamber/internal/auth"
 	"github.com/Aarav8861/Chamber/internal/policy"
 	"github.com/Aarav8861/Chamber/internal/proxy"
+	"github.com/Aarav8861/Chamber/internal/ratelimit"
 	"github.com/Aarav8861/Chamber/internal/security"
+	"github.com/redis/go-redis/v9"
 )
 
 func envOrDefault(key, fallback string) string {
 	if val := os.Getenv(key); val != "" {
 		return val
+	}
+	return fallback
+}
+
+func envIntOrDefault(key string, fallback int) int {
+	if val := os.Getenv(key); val != "" {
+		if n, err := strconv.Atoi(val); err == nil {
+			return n
+		}
 	}
 	return fallback
 }
@@ -56,6 +68,22 @@ func main() {
 	})
 
 	var pipeline http.Handler = mcpProxy
+
+	if redisAddr := os.Getenv("CHAMBER_REDIS_ADDR"); redisAddr != "" {
+		rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
+		defer func() { _ = rdb.Close() }()
+
+		cbCfg := ratelimit.Config{
+			MaxCalls:         envIntOrDefault("CHAMBER_BUDGET_MAX_CALLS", 20),
+			Window:           time.Duration(envIntOrDefault("CHAMBER_BUDGET_WINDOW_SEC", 60)) * time.Second,
+			FailureThreshold: envIntOrDefault("CHAMBER_FAILURE_THRESHOLD", 5),
+			Cooldown:         time.Duration(envIntOrDefault("CHAMBER_COOLDOWN_SEC", 30)) * time.Second,
+			FailOpen:         strings.EqualFold(envOrDefault("CHAMBER_REDIS_FAIL_OPEN", "false"), "true"),
+		}
+		cb := ratelimit.NewCircuitBreaker(rdb, cbCfg)
+		pipeline = ratelimit.Middleware(cb, pipeline)
+		log.Printf("Redis circuit breaker enabled at %s (max %d calls/%s)", redisAddr, cbCfg.MaxCalls, cbCfg.Window)
+	}
 
 	policyPath := envOrDefault("CHAMBER_POLICY_PATH", "policies/chamber.rego")
 	opaEngine, err := policy.NewEngineFromFile(context.Background(), policyPath)
