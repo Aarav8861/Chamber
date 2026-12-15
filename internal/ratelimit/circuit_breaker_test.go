@@ -21,12 +21,15 @@ func setupTestBreaker(t *testing.T, cfg ratelimit.Config) (*miniredis.Miniredis,
 	return mr, ratelimit.NewCircuitBreaker(rdb, cfg)
 }
 
-func TestBudgetEnforcesRunawayLoopCapAndIsolatesTools(t *testing.T) {
+func TestSlidingWindowPreventsBoundaryBurst(t *testing.T) {
+	// Start at 50s into a 60s window (10:00:50).
+	fakeNow := time.Unix(6000+50, 0)
 	_, cb := setupTestBreaker(t, ratelimit.Config{
-		MaxCalls:         3,
+		MaxCalls:         4,
 		Window:           60 * time.Second,
 		FailureThreshold: 5,
 		Cooldown:         30 * time.Second,
+		Now:              func() time.Time { return fakeNow },
 	})
 
 	okNext := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,28 +50,36 @@ func TestBudgetEnforcesRunawayLoopCapAndIsolatesTools(t *testing.T) {
 		return rec.Code
 	}
 
-	// 3 calls to query_db succeed; 4th trips runaway-loop budget (429).
-	for i := 1; i <= 3; i++ {
+	// Send 4 calls at 10:00:50 -> all 4 allowed.
+	for i := 1; i <= 4; i++ {
 		if code := callTool("query_db"); code != http.StatusOK {
 			t.Fatalf("call %d expected 200 OK, got %d", i, code)
 		}
 	}
+
+	// Advance 15 seconds to 10:01:05 (new fixed bucket, 55/60 overlap = weight ~0.916).
+	// Sliding window estimates 4 * 0.916 = 3 calls already, so only 1 more passes before blocking!
+	fakeNow = fakeNow.Add(15 * time.Second)
+	if code := callTool("query_db"); code != http.StatusOK {
+		t.Fatalf("expected 1st call in new window to pass, got %d", code)
+	}
 	if code := callTool("query_db"); code != http.StatusTooManyRequests {
-		t.Fatalf("call 4 expected 429 Too Many Requests, got %d", code)
+		t.Fatalf("expected sliding window to block boundary burst with 429, got %d", code)
 	}
 
-	// A different tool (read_weather) has its own isolated budget.
+	// Different tool keeps an isolated budget.
 	if code := callTool("read_weather"); code != http.StatusOK {
 		t.Fatalf("expected isolated tool budget to pass with 200, got %d", code)
 	}
 }
 
-func TestCircuitBreakerOpensOnConsecutiveFailuresAndRecoversAfterCooldown(t *testing.T) {
+func TestCircuitBreakerHalfOpenProbePreventsThunderingHerd(t *testing.T) {
 	mr, cb := setupTestBreaker(t, ratelimit.Config{
-		MaxCalls:         50,
-		Window:           60 * time.Second,
-		FailureThreshold: 3,
-		Cooldown:         15 * time.Second,
+		MaxCalls:          50,
+		Window:            60 * time.Second,
+		FailureThreshold:  3,
+		Cooldown:          15 * time.Second,
+		HalfOpenMaxProbes: 1,
 	})
 
 	upstreamHealthy := false
@@ -93,30 +104,40 @@ func TestCircuitBreakerOpensOnConsecutiveFailuresAndRecoversAfterCooldown(t *tes
 		return rec.Code
 	}
 
-	// First 3 upstream 502 failures trip the circuit breaker OPEN.
+	// 1. 3 failures trip circuit CLOSED -> OPEN.
 	for i := 1; i <= 3; i++ {
 		if code := send(); code != http.StatusBadGateway {
 			t.Fatalf("failure %d expected 502, got %d", i, code)
 		}
 	}
-
-	// Next call fails fast with 429 without even hitting downstream (even if upstream recovers).
-	upstreamHealthy = true
 	if code := send(); code != http.StatusTooManyRequests {
-		t.Fatalf("expected fail-fast 429 while circuit OPEN, got %d", code)
+		t.Fatalf("expected fail-fast 429 while OPEN, got %d", code)
 	}
 
-	// Fast-forward Redis TTL past 15s cooldown -> circuit closes and traffic succeeds again!
+	// 2. Cooldown expires -> enters HALF-OPEN. If probe still fails, re-opens immediately!
 	mr.FastForward(16 * time.Second)
+	if code := send(); code != http.StatusBadGateway {
+		t.Fatalf("expected 1 half-open probe to reach downstream and get 502, got %d", code)
+	}
+	if code := send(); code != http.StatusTooManyRequests {
+		t.Fatalf("expected failed half-open probe to immediately re-OPEN circuit (429), got %d", code)
+	}
+
+	// 3. Cooldown expires again, upstream is healthy -> 1 probe succeeds -> circuit CLOSES for all!
+	mr.FastForward(16 * time.Second)
+	upstreamHealthy = true
 	if code := send(); code != http.StatusOK {
-		t.Fatalf("expected 200 OK after cooldown expired, got %d", code)
+		t.Fatalf("expected healthy half-open probe to succeed (200), got %d", code)
+	}
+	if code := send(); code != http.StatusOK {
+		t.Fatalf("expected circuit CLOSED after successful probe (200), got %d", code)
 	}
 }
 
 func TestRedisOutageFailClosedVsFailOpen(t *testing.T) {
 	mr, cbClosed := setupTestBreaker(t, ratelimit.Config{MaxCalls: 5, Window: time.Minute, FailOpen: false})
 	addr := mr.Addr()
-	mr.Close() // Simulate Redis down.
+	mr.Close()
 
 	okNext := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -129,7 +150,7 @@ func TestRedisOutageFailClosedVsFailOpen(t *testing.T) {
 		t.Fatalf("expected 503 when Redis down and FailOpen=false, got %d", rec.Code)
 	}
 
-	rdb := redis.NewClient(&redis.Options{Addr: addr, MaxRetries: 0, DialTimeout: 50 * time.Millisecond})
+	rdb := redis.NewClient(&redis.Options{Addr: addr, MaxRetries: 0, DialTimeout: 25 * time.Millisecond})
 	defer rdb.Close()
 	cbOpen := ratelimit.NewCircuitBreaker(rdb, ratelimit.Config{MaxCalls: 5, Window: time.Minute, FailOpen: true})
 

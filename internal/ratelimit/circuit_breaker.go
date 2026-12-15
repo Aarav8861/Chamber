@@ -1,5 +1,5 @@
-// Package ratelimit implements distributed Redis Lua circuit breakers and call budgets
-// to stop runaway AI agent loops and downstream retry storms across stateless proxy replicas.
+// Package ratelimit implements distributed Redis Lua circuit breakers and sliding-window
+// call budgets to stop runaway AI agent loops and downstream retry storms across replicas.
 package ratelimit
 
 import (
@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"time"
 
@@ -15,84 +16,129 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const maxBreakerBodyBytes = 2 << 20 // 2 MiB
+const (
+	maxBreakerBodyBytes = 2 << 20 // 2 MiB
+	redisOpTimeout      = 25 * time.Millisecond
+)
 
-// Config controls per-tool call budgets and failure-triggered circuit breaking.
+// Config controls sliding-window call budgets and 3-state circuit breaking.
 type Config struct {
-	MaxCalls         int
-	Window           time.Duration
-	FailureThreshold int
-	Cooldown         time.Duration
-	FailOpen         bool
+	MaxCalls          int
+	Window            time.Duration
+	FailureThreshold  int
+	Cooldown          time.Duration
+	HalfOpenMaxProbes int
+	FailOpen          bool
+	Now               func() time.Time // Optional clock override for deterministic tests.
 }
 
 // DefaultConfig returns sensible production defaults for runaway-loop protection.
 func DefaultConfig() Config {
 	return Config{
-		MaxCalls:         20,
-		Window:           60 * time.Second,
-		FailureThreshold: 5,
-		Cooldown:         30 * time.Second,
-		FailOpen:         false,
+		MaxCalls:          20,
+		Window:            60 * time.Second,
+		FailureThreshold:  5,
+		Cooldown:          30 * time.Second,
+		HalfOpenMaxProbes: 1,
+		FailOpen:          false,
 	}
 }
 
 // Atomic Lua script:
-// KEYS[1] = open circuit flag key, KEYS[2] = budget counter key
-// ARGV[1] = maxCalls, ARGV[2] = windowSeconds
-// Returns {allowed (1 or 0), reasonCode (0=ok, 1=circuit_open, 2=budget_exceeded), currentCount}
+// KEYS[1] = openKey (expires after Cooldown)
+// KEYS[2] = trippedKey (persists past Cooldown so we know we entered HALF-OPEN)
+// KEYS[3] = probesKey (caps concurrent HALF-OPEN test probes)
+// KEYS[4] = currentWindowKey
+// KEYS[5] = prevWindowKey
+// ARGV[1] = maxProbes, ARGV[2] = maxCalls, ARGV[3] = windowSeconds, ARGV[4] = prevWeight (0..1)
+// Returns {allowed (1|0), reasonCode (0=ok, 1=open, 2=half_open_cap, 3=budget_exceeded), count}
 var allowScript = redis.NewScript(`
 if redis.call("EXISTS", KEYS[1]) == 1 then
 	return {0, 1, 0}
 end
 
-local current = redis.call("INCR", KEYS[2])
-if current == 1 then
-	redis.call("EXPIRE", KEYS[2], tonumber(ARGV[2]))
+if redis.call("EXISTS", KEYS[2]) == 1 then
+	local probes = redis.call("INCR", KEYS[3])
+	if probes == 1 then
+		redis.call("EXPIRE", KEYS[3], 10)
+	end
+	if probes > tonumber(ARGV[1]) then
+		return {0, 2, probes}
+	end
+	return {1, 0, probes}
 end
 
-if current > tonumber(ARGV[1]) then
-	return {0, 2, current}
+local prev = tonumber(redis.call("GET", KEYS[5]) or "0")
+local curr = tonumber(redis.call("GET", KEYS[4]) or "0")
+local weight = tonumber(ARGV[4])
+local estimated = math.floor(prev * weight + curr)
+
+if estimated >= tonumber(ARGV[2]) then
+	return {0, 3, estimated}
 end
 
-return {1, 0, current}
+local updated = redis.call("INCR", KEYS[4])
+if updated == 1 then
+	redis.call("EXPIRE", KEYS[4], tonumber(ARGV[3]) * 2)
+end
+
+return {1, 0, estimated + 1}
 `)
 
-// Atomic Lua script for recording downstream 5xx failures and tripping the circuit OPEN.
+// Atomic Lua script for recording downstream 5xx failures and tripping CLOSED/HALF-OPEN -> OPEN.
+// KEYS[1] = failKey, KEYS[2] = openKey, KEYS[3] = trippedKey, KEYS[4] = probesKey
+// ARGV[1] = failureThreshold, ARGV[2] = windowSec, ARGV[3] = cooldownSec
 var failureScript = redis.NewScript(`
+if redis.call("EXISTS", KEYS[3]) == 1 then
+	redis.call("SET", KEYS[2], "open", "EX", tonumber(ARGV[3]))
+	redis.call("SET", KEYS[3], "1", "EX", tonumber(ARGV[3]) * 4)
+	redis.call("DEL", KEYS[4])
+	return 1
+end
+
 local fails = redis.call("INCR", KEYS[1])
 if fails == 1 then
 	redis.call("EXPIRE", KEYS[1], tonumber(ARGV[2]))
 end
 if fails >= tonumber(ARGV[1]) then
 	redis.call("SET", KEYS[2], "open", "EX", tonumber(ARGV[3]))
-	redis.call("DEL", KEYS[1])
+	redis.call("SET", KEYS[3], "1", "EX", tonumber(ARGV[3]) * 4)
+	redis.call("DEL", KEYS[1], KEYS[4])
 	return 1
 end
 return 0
 `)
 
-// CircuitBreaker coordinates distributed budgets and circuit states via Redis Lua scripts.
+// CircuitBreaker coordinates distributed sliding-window budgets and 3-state circuits via Redis Lua.
 type CircuitBreaker struct {
 	rdb *redis.Client
 	cfg Config
+	now func() time.Time
 }
 
 // NewCircuitBreaker creates a CircuitBreaker backed by rdb.
 func NewCircuitBreaker(rdb *redis.Client, cfg Config) *CircuitBreaker {
+	defaults := DefaultConfig()
 	if cfg.MaxCalls <= 0 {
-		cfg.MaxCalls = DefaultConfig().MaxCalls
+		cfg.MaxCalls = defaults.MaxCalls
 	}
 	if cfg.Window <= 0 {
-		cfg.Window = DefaultConfig().Window
+		cfg.Window = defaults.Window
 	}
 	if cfg.FailureThreshold <= 0 {
-		cfg.FailureThreshold = DefaultConfig().FailureThreshold
+		cfg.FailureThreshold = defaults.FailureThreshold
 	}
 	if cfg.Cooldown <= 0 {
-		cfg.Cooldown = DefaultConfig().Cooldown
+		cfg.Cooldown = defaults.Cooldown
 	}
-	return &CircuitBreaker{rdb: rdb, cfg: cfg}
+	if cfg.HalfOpenMaxProbes <= 0 {
+		cfg.HalfOpenMaxProbes = defaults.HalfOpenMaxProbes
+	}
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return &CircuitBreaker{rdb: rdb, cfg: cfg, now: nowFn}
 }
 
 // Decision describes whether a tool call is permitted.
@@ -102,21 +148,38 @@ type Decision struct {
 	Count   int64
 }
 
-func keyNames(scopeKey string) (openKey, budgetKey, failKey string) {
+func keyNames(scopeKey string) (openKey, trippedKey, probesKey, failKey string) {
 	return "chamber:cb:open:" + scopeKey,
-		"chamber:cb:budget:" + scopeKey,
+		"chamber:cb:tripped:" + scopeKey,
+		"chamber:cb:probes:" + scopeKey,
 		"chamber:cb:fails:" + scopeKey
 }
 
-// Allow atomically checks circuit state and increments the sliding/window call counter.
+// Allow atomically evaluates circuit state (CLOSED/OPEN/HALF-OPEN) and sliding-window budget.
 func (cb *CircuitBreaker) Allow(ctx context.Context, scopeKey string) (Decision, error) {
-	openKey, budgetKey, _ := keyNames(scopeKey)
-	windowSec := int(cb.cfg.Window.Seconds())
-	if windowSec < 1 {
-		windowSec = 1
-	}
+	opCtx, cancel := context.WithTimeout(ctx, redisOpTimeout)
+	defer cancel()
 
-	res, err := allowScript.Run(ctx, cb.rdb, []string{openKey, budgetKey}, cb.cfg.MaxCalls, windowSec).Int64Slice()
+	openKey, trippedKey, probesKey, _ := keyNames(scopeKey)
+	windowSec := int64(math.Max(1, cb.cfg.Window.Seconds()))
+	nowSec := cb.now().Unix()
+	currBucket := nowSec / windowSec
+	prevBucket := currBucket - 1
+	elapsedInBucket := float64(nowSec % windowSec)
+	prevWeight := float64(windowSec-int64(elapsedInBucket)) / float64(windowSec)
+
+	currKey := fmt.Sprintf("chamber:rl:%s:%d", scopeKey, currBucket)
+	prevKey := fmt.Sprintf("chamber:rl:%s:%d", scopeKey, prevBucket)
+
+	res, err := allowScript.Run(
+		opCtx,
+		cb.rdb,
+		[]string{openKey, trippedKey, probesKey, currKey, prevKey},
+		cb.cfg.HalfOpenMaxProbes,
+		cb.cfg.MaxCalls,
+		windowSec,
+		fmt.Sprintf("%.6f", prevWeight),
+	).Int64Slice()
 	if err != nil {
 		return Decision{}, err
 	}
@@ -130,33 +193,42 @@ func (cb *CircuitBreaker) Allow(ctx context.Context, scopeKey string) (Decision,
 
 	switch reasonCode {
 	case 1:
-		return Decision{Allowed: false, Reason: "circuit breaker open due to consecutive upstream failures", Count: count}, nil
+		return Decision{Allowed: false, Reason: "circuit breaker OPEN due to consecutive upstream failures", Count: count}, nil
 	case 2:
-		return Decision{Allowed: false, Reason: fmt.Sprintf("runaway loop guard: exceeded %d calls per %s", cb.cfg.MaxCalls, cb.cfg.Window), Count: count}, nil
+		return Decision{Allowed: false, Reason: "circuit breaker HALF-OPEN probe limit reached", Count: count}, nil
+	case 3:
+		return Decision{Allowed: false, Reason: fmt.Sprintf("runaway loop guard: exceeded %d calls per %s (sliding window)", cb.cfg.MaxCalls, cb.cfg.Window), Count: count}, nil
 	default:
 		return Decision{Allowed: allowed, Reason: "ok", Count: count}, nil
 	}
 }
 
-// RecordSuccess resets the consecutive failure counter for scopeKey.
+// RecordSuccess resets failure and half-open state, transitioning HALF-OPEN -> CLOSED.
 func (cb *CircuitBreaker) RecordSuccess(ctx context.Context, scopeKey string) error {
-	_, _, failKey := keyNames(scopeKey)
-	return cb.rdb.Del(ctx, failKey).Err()
+	opCtx, cancel := context.WithTimeout(ctx, redisOpTimeout)
+	defer cancel()
+
+	openKey, trippedKey, probesKey, failKey := keyNames(scopeKey)
+	return cb.rdb.Del(opCtx, failKey, openKey, trippedKey, probesKey).Err()
 }
 
-// RecordFailure increments consecutive failures and opens the circuit if FailureThreshold is reached.
+// RecordFailure increments consecutive failures and opens (or re-opens) the circuit.
 func (cb *CircuitBreaker) RecordFailure(ctx context.Context, scopeKey string) (tripped bool, err error) {
-	openKey, _, failKey := keyNames(scopeKey)
-	windowSec := int(cb.cfg.Window.Seconds())
-	if windowSec < 1 {
-		windowSec = 1
-	}
-	cooldownSec := int(cb.cfg.Cooldown.Seconds())
-	if cooldownSec < 1 {
-		cooldownSec = 1
-	}
+	opCtx, cancel := context.WithTimeout(ctx, redisOpTimeout)
+	defer cancel()
 
-	val, err := failureScript.Run(ctx, cb.rdb, []string{failKey, openKey}, cb.cfg.FailureThreshold, windowSec, cooldownSec).Int64()
+	openKey, trippedKey, probesKey, failKey := keyNames(scopeKey)
+	windowSec := int64(math.Max(1, cb.cfg.Window.Seconds()))
+	cooldownSec := int64(math.Max(1, cb.cfg.Cooldown.Seconds()))
+
+	val, err := failureScript.Run(
+		opCtx,
+		cb.rdb,
+		[]string{failKey, openKey, trippedKey, probesKey},
+		cb.cfg.FailureThreshold,
+		windowSec,
+		cooldownSec,
+	).Int64()
 	if err != nil {
 		return false, err
 	}
@@ -187,7 +259,7 @@ func (sr *statusRecorder) Flush() {
 	}
 }
 
-// Middleware enforces per-(tenant, user, tool) budgets and failure circuit breaking on tools/call.
+// Middleware enforces per-(tenant, user, tool) sliding-window budgets and 3-state circuit breaking.
 func Middleware(cb *CircuitBreaker, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -205,7 +277,6 @@ func Middleware(cb *CircuitBreaker, next http.Handler) http.Handler {
 
 		var rpc rpcToolCall
 		if err := json.Unmarshal(bodyBytes, &rpc); err != nil || rpc.Method != "tools/call" {
-			// Only budget/circuit-break actual tool executions (not tools/list or ping).
 			next.ServeHTTP(w, r)
 			return
 		}
