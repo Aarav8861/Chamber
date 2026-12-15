@@ -44,7 +44,27 @@ func main() {
 
 	manifestGuard := security.NewManifestGuard(security.NewInMemoryPinStore())
 
+	var scClient *sidecar.Client
+	sidecarFailOpen := strings.EqualFold(envOrDefault("CHAMBER_SIDECAR_FAIL_OPEN", "false"), "true")
+	if sidecarURL := os.Getenv("CHAMBER_SIDECAR_URL"); sidecarURL != "" {
+		scClient = sidecar.NewClient(sidecarURL)
+	}
+
 	mcpProxy, err := proxy.New(upstreamURL, proxy.WithResponseInspector(func(serverKey string, body []byte) *proxy.ResponseBlock {
+		if scClient != nil {
+			if dec := scClient.InspectResponse(context.Background(), body, sidecarFailOpen); dec != nil {
+				if dec.Blocked {
+					return &proxy.ResponseBlock{
+						StatusCode: dec.StatusCode,
+						ErrorCode:  dec.ErrorCode,
+						Message:    dec.Message,
+					}
+				}
+				if len(dec.ModifiedBody) > 0 {
+					return &proxy.ResponseBlock{ModifiedBody: dec.ModifiedBody}
+				}
+			}
+		}
 		if res := manifestGuard.InspectToolsList(serverKey, body); res != nil {
 			return &proxy.ResponseBlock{
 				StatusCode: res.StatusCode,
@@ -70,11 +90,9 @@ func main() {
 
 	var pipeline http.Handler = mcpProxy
 
-	if sidecarURL := os.Getenv("CHAMBER_SIDECAR_URL"); sidecarURL != "" {
-		scClient := sidecar.NewClient(sidecarURL)
-		failOpen := strings.EqualFold(envOrDefault("CHAMBER_SIDECAR_FAIL_OPEN", "false"), "true")
-		pipeline = sidecar.SQLMiddleware(scClient, failOpen, pipeline)
-		log.Printf("Python guardrail sidecar enabled at %s", sidecarURL)
+	if scClient != nil {
+		pipeline = sidecar.SQLMiddleware(scClient, sidecarFailOpen, pipeline)
+		log.Printf("Python guardrail sidecar enabled (SQL AST + ML injection + PII redaction)")
 	}
 
 	if redisAddr := os.Getenv("CHAMBER_REDIS_ADDR"); redisAddr != "" {

@@ -17,11 +17,13 @@ import (
 
 const maxInspectResponseBytes = 2 << 20 // 2 MiB cap for JSON response inspection.
 
-// ResponseBlock describes a security rejection triggered while inspecting an upstream response.
+// ResponseBlock describes a security rejection or body rewrite (e.g. PII redaction)
+// triggered while inspecting an upstream response.
 type ResponseBlock struct {
-	StatusCode int
-	ErrorCode  int
-	Message    string
+	StatusCode   int
+	ErrorCode    int
+	Message      string
+	ModifiedBody []byte
 }
 
 // ResponseInspector inspects JSON responses from upstream MCP servers before forwarding to the agent.
@@ -104,6 +106,12 @@ func New(upstreamURL string, opts ...Option) (*Proxy, error) {
 				}
 
 				if block := p.inspector(parsed.Host, bodyBytes); block != nil {
+					if block.StatusCode == 0 && len(block.ModifiedBody) > 0 {
+						resp.Body = io.NopCloser(bytes.NewReader(block.ModifiedBody))
+						resp.ContentLength = int64(len(block.ModifiedBody))
+						resp.Header.Set("Content-Length", strconv.Itoa(len(block.ModifiedBody)))
+						return nil
+					}
 					errBody, _ := json.Marshal(map[string]any{
 						"jsonrpc": "2.0",
 						"error": map[string]any{

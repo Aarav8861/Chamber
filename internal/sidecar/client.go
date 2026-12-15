@@ -25,11 +25,20 @@ type Client struct {
 	http    *http.Client
 }
 
-// NewClient constructs a sidecar Client targeting baseURL (e.g., "http://localhost:8090").
+// NewClient constructs a sidecar Client targeting baseURL (e.g., "http://localhost:8090")
+// with a dedicated connection pool tuned for high-concurrency sidecar calls.
 func NewClient(baseURL string) *Client {
+	transport := &http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 50,
+		IdleConnTimeout:     90 * time.Second,
+	}
 	return &Client{
 		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		http:    &http.Client{Timeout: defaultSidecarTimeout},
+		http: &http.Client{
+			Timeout:   defaultSidecarTimeout,
+			Transport: transport,
+		},
 	}
 }
 
@@ -101,6 +110,74 @@ func (c *Client) RedactText(ctx context.Context, text string) (RedactResponse, e
 	var out RedactResponse
 	err := c.postJSON(ctx, "/v1/guard/redact", map[string]string{"text": text}, &out)
 	return out, err
+}
+
+// ResponseDecision describes whether an upstream JSON response should be blocked or rewritten.
+type ResponseDecision struct {
+	Blocked      bool
+	StatusCode   int
+	ErrorCode    int
+	Message      string
+	ModifiedBody []byte
+}
+
+// InspectResponse runs ML prompt-injection detection on tools/list responses and
+// PII/secret redaction on tool execution results.
+func (c *Client) InspectResponse(ctx context.Context, body []byte, failOpen bool) *ResponseDecision {
+	var parsed map[string]any
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil
+	}
+	resultObj, _ := parsed["result"].(map[string]any)
+	if resultObj == nil {
+		return nil
+	}
+
+	// 1. If tools/list response, run ML prompt-injection classifier on tool metadata.
+	if tools, hasTools := resultObj["tools"]; hasTools {
+		toolJSON, _ := json.Marshal(tools)
+		inj, err := c.CheckInjection(ctx, string(toolJSON))
+		if err != nil {
+			if failOpen {
+				return nil
+			}
+			return &ResponseDecision{
+				Blocked:    true,
+				StatusCode: http.StatusServiceUnavailable,
+				ErrorCode:  -32021,
+				Message:    "injection classifier unavailable (fail-closed)",
+			}
+		}
+		if inj.IsInjection {
+			return &ResponseDecision{
+				Blocked:    true,
+				StatusCode: http.StatusForbidden,
+				ErrorCode:  -32021,
+				Message:    fmt.Sprintf("ML prompt-injection detected (score=%.2f, reasons=%v)", inj.Score, inj.Reasons),
+			}
+		}
+		return nil
+	}
+
+	// 2. For tool outputs, scrub leaked secrets/PII before entering LLM context.
+	redacted, err := c.RedactText(ctx, string(body))
+	if err != nil {
+		if failOpen {
+			return nil
+		}
+		return &ResponseDecision{
+			Blocked:    true,
+			StatusCode: http.StatusServiceUnavailable,
+			ErrorCode:  -32024,
+			Message:    "PII redactor unavailable (fail-closed)",
+		}
+	}
+	if redacted.RedactionCount > 0 {
+		return &ResponseDecision{
+			ModifiedBody: []byte(redacted.Text),
+		}
+	}
+	return nil
 }
 
 // SQLMiddleware inspects and rewrites SQL arguments inside tools/call payloads before forwarding.
