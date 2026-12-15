@@ -147,3 +147,19 @@ func TestSafeDialerBlocksPrivateAtSocketLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONRPCBatchingBlocked(t *testing.T) {
+	guard := security.NewTransportGuard(okHandler(), security.TransportConfig{
+		AllowedOrigins: []string{"http://localhost:3000"},
+	})
+
+	batch := `[{"jsonrpc":"2.0","id":1,"method":"tools/list"},{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"delete_user"}}]`
+	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewBufferString(batch))
+	req.Header.Set("Origin", "http://localhost:3000")
+
+	rec := httptest.NewRecorder()
+	guard.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for JSON-RPC batch array, got %d (%s)", rec.Code, rec.Body.String())
+	}
+}

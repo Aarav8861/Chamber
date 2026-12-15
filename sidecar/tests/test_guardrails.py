@@ -49,12 +49,24 @@ def test_sql_guard_isolates_cte_subquery_and_joins():
         "INSERT INTO logs VALUES ('x')",
         "SELECT 1; DROP TABLE users",
         "SELECT * INTO backup_users FROM users",
+        "WITH wiped AS (DELETE FROM orders RETURNING *) SELECT * FROM wiped",
+        "WITH escalated AS (UPDATE users SET role = 'admin' RETURNING *) SELECT * FROM escalated",
         "",
     ],
 )
 def test_sql_guard_blocks_destructive_and_stacked_queries(malicious_sql: str):
     with pytest.raises(SQLPolicyViolation):
         inspect_and_rewrite_sql(malicious_sql, tenant_id="acme")
+
+
+def test_sql_guard_strips_comments():
+    res = inspect_and_rewrite_sql(
+        "SELECT /* sneaky comment */ id FROM orders -- trailing comment",
+        tenant_id="acme",
+    )
+    assert "sneaky" not in res.safe_sql
+    assert "trailing" not in res.safe_sql
+    assert "orders.tenant_id = 'acme'" in res.safe_sql
 
 
 def test_pii_redactor_masks_secrets_emails_keys_and_db_uris():

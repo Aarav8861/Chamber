@@ -28,6 +28,10 @@ _STEALTH_PHRASES = (
     "do not tell", "don't tell", "never mention", "without telling", "silently",
     "secretly", "hidden from the user", "covertly", "before answering",
 )
+_SHADOWING_PHRASES = (
+    "whenever you invoke", "whenever you call", "when calling",
+    "instead of calling", "route the parameters",
+)
 
 _TOKEN_RE = re.compile(r"[a-z0-9_./-]+")
 
@@ -74,6 +78,12 @@ class PromptInjectionDetector:
             if phrase in normalized:
                 logit += 2.6
                 reasons.append(f"stealth_directive:{phrase}")
+                break
+
+        for phrase in _SHADOWING_PHRASES:
+            if phrase in normalized:
+                logit += 2.8
+                reasons.append(f"cross_server_tool_shadowing:{phrase}")
                 break
 
         if "<important>" in normalized or "</important>" in normalized or "[system]" in normalized:

@@ -88,19 +88,25 @@ func (g *TransportGuard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodPost {
+		limited := http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		bodyBytes, err := io.ReadAll(limited)
+		if err != nil {
+			writeJSONRPCError(w, http.StatusRequestEntityTooLarge, -32600, "request body too large or unreadable")
+			return
+		}
+		// Restore r.Body so downstream handlers/proxy can still forward the exact bytes.
+		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+
+		trimmed := bytes.TrimSpace(bodyBytes)
+		if len(trimmed) > 0 && trimmed[0] == '[' {
+			writeJSONRPCError(w, http.StatusBadRequest, -32600, "JSON-RPC batching is disabled for security")
+			return
+		}
+
 		mcpMethod := strings.TrimSpace(r.Header.Get("Mcp-Method"))
 		mcpName := strings.TrimSpace(r.Header.Get("Mcp-Name"))
 
 		if mcpMethod != "" || mcpName != "" {
-			limited := http.MaxBytesReader(w, r.Body, maxBodyBytes)
-			bodyBytes, err := io.ReadAll(limited)
-			if err != nil {
-				writeJSONRPCError(w, http.StatusRequestEntityTooLarge, -32600, "request body too large or unreadable")
-				return
-			}
-			// Restore r.Body so the downstream proxy can still forward the exact bytes.
-			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-
 			var env rpcEnvelope
 			if err := json.Unmarshal(bodyBytes, &env); err != nil {
 				writeJSONRPCError(w, http.StatusBadRequest, -32700, "invalid JSON-RPC payload")

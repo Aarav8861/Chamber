@@ -52,6 +52,22 @@ def inspect_and_rewrite_sql(
     if stmt.args.get("into") is not None:
         raise SQLPolicyViolation("SELECT INTO is not allowed")
 
+    # Block data-modifying / DDL CTEs or subqueries (e.g. "WITH d AS (DELETE FROM ...) SELECT * FROM d").
+    forbidden_nodes = (
+        exp.Delete,
+        exp.Update,
+        exp.Insert,
+        exp.Drop,
+        exp.Create,
+        exp.Alter,
+        exp.Command,
+        exp.TruncateTable,
+    )
+    for node in stmt.find_all(forbidden_nodes):
+        raise SQLPolicyViolation(
+            f"nested {type(node).__name__} operation is not allowed inside SELECT"
+        )
+
     root_scope = build_scope(stmt)
     if root_scope is None:
         raise SQLPolicyViolation("unable to resolve SQL query scope")
@@ -100,7 +116,8 @@ def inspect_and_rewrite_sql(
         else:
             stmt.set("limit", exp.Limit(expression=exp.Literal.number(max_limit)))
 
-    safe_sql = stmt.sql(dialect=dialect)
+    # Strip SQL comments so obfuscated comment payloads cannot reach the database.
+    safe_sql = stmt.sql(dialect=dialect, comments=False)
     return SQLGuardResult(
         safe_sql=safe_sql,
         rewritten=(safe_sql.strip() != raw_sql.strip()),
