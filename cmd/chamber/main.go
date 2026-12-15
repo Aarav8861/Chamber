@@ -18,6 +18,7 @@ import (
 	"github.com/Aarav8861/Chamber/internal/proxy"
 	"github.com/Aarav8861/Chamber/internal/ratelimit"
 	"github.com/Aarav8861/Chamber/internal/security"
+	"github.com/Aarav8861/Chamber/internal/sidecar"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -68,6 +69,13 @@ func main() {
 	})
 
 	var pipeline http.Handler = mcpProxy
+
+	if sidecarURL := os.Getenv("CHAMBER_SIDECAR_URL"); sidecarURL != "" {
+		scClient := sidecar.NewClient(sidecarURL)
+		failOpen := strings.EqualFold(envOrDefault("CHAMBER_SIDECAR_FAIL_OPEN", "false"), "true")
+		pipeline = sidecar.SQLMiddleware(scClient, failOpen, pipeline)
+		log.Printf("Python guardrail sidecar enabled at %s", sidecarURL)
+	}
 
 	if redisAddr := os.Getenv("CHAMBER_REDIS_ADDR"); redisAddr != "" {
 		rdb := redis.NewClient(&redis.Options{Addr: redisAddr})

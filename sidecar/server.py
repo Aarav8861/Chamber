@@ -1,0 +1,93 @@
+"""FastAPI server exposing CHAMBER's Python AST, PII redaction, and AI injection guardrails."""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+
+from guardrails.injection_detector import PromptInjectionDetector
+from guardrails.pii_redactor import redact_sensitive_text
+from guardrails.sql_guard import SQLPolicyViolation, inspect_and_rewrite_sql
+
+app = FastAPI(title="CHAMBER Guardrail Sidecar", version="0.2.0")
+detector = PromptInjectionDetector()
+
+
+class SQLGuardRequest(BaseModel):
+    sql: str
+    tenant_id: str
+    tenant_column: str = "tenant_id"
+    max_limit: int = Field(default=100, ge=1, le=1000)
+
+
+class SQLGuardResponse(BaseModel):
+    allowed: bool
+    safe_sql: str = ""
+    rewritten: bool = False
+    reason: str = ""
+
+
+class InjectionRequest(BaseModel):
+    text: str
+
+
+class InjectionResponse(BaseModel):
+    is_injection: bool
+    score: float
+    backend: str
+    reasons: list[str]
+
+
+class RedactRequest(BaseModel):
+    text: str
+
+
+class RedactResponse(BaseModel):
+    text: str
+    redacted_types: list[str]
+    redaction_count: int
+
+
+@app.get("/healthz")
+def healthz() -> dict[str, str]:
+    return {"status": "ok", "service": "chamber-sidecar"}
+
+
+@app.post("/v1/guard/sql", response_model=SQLGuardResponse)
+def guard_sql(req: SQLGuardRequest) -> SQLGuardResponse:
+    try:
+        res = inspect_and_rewrite_sql(
+            req.sql,
+            req.tenant_id,
+            tenant_column=req.tenant_column,
+            max_limit=req.max_limit,
+        )
+        return SQLGuardResponse(
+            allowed=True,
+            safe_sql=res.safe_sql,
+            rewritten=res.rewritten,
+            reason=res.reason,
+        )
+    except SQLPolicyViolation as exc:
+        return SQLGuardResponse(allowed=False, reason=str(exc))
+
+
+@app.post("/v1/guard/injection", response_model=InjectionResponse)
+def guard_injection(req: InjectionRequest) -> InjectionResponse:
+    res = detector.predict(req.text)
+    return InjectionResponse(
+        is_injection=res.is_injection,
+        score=res.score,
+        backend=res.backend,
+        reasons=list(res.reasons),
+    )
+
+
+@app.post("/v1/guard/redact", response_model=RedactResponse)
+def guard_redact(req: RedactRequest) -> RedactResponse:
+    res = redact_sensitive_text(req.text)
+    return RedactResponse(
+        text=res.text,
+        redacted_types=list(res.redacted_types),
+        redaction_count=res.redaction_count,
+    )
