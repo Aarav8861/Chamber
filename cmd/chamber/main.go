@@ -15,6 +15,7 @@ import (
 
 	"github.com/Aarav8861/Chamber/internal/auth"
 	"github.com/Aarav8861/Chamber/internal/hitl"
+	"github.com/Aarav8861/Chamber/internal/metrics"
 	"github.com/Aarav8861/Chamber/internal/policy"
 	"github.com/Aarav8861/Chamber/internal/proxy"
 	"github.com/Aarav8861/Chamber/internal/ratelimit"
@@ -104,6 +105,8 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+	promMetrics := metrics.NewRecorder()
+	mux.Handle("GET /metrics", promMetrics.Handler())
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -182,8 +185,8 @@ func main() {
 		RequireOrigin:  requireOrigin,
 	})
 
-	// All other routes pass through CHAMBER's MCP security + proxy pipeline.
-	mux.Handle("/", guardedProxy)
+	// All other routes pass through metrics + CHAMBER's MCP security + proxy pipeline.
+	mux.Handle("/", promMetrics.Middleware("/mcp", guardedProxy))
 
 	srv := &http.Server{
 		Addr:              listenAddr,

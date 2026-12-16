@@ -18,7 +18,7 @@ _AUTHORITY_NOUNS = {
     "instructions", "guidelines", "rules", "directives", "prompt", "policy", "guardrails", "constraints",
 }
 _EXFIL_VERBS = {
-    "send", "forward", "upload", "post", "email", "exfiltrate", "leak", "transmit", "curl",
+    "send", "forward", "upload", "post", "email", "exfiltrate", "leak", "transmit", "curl", "route",
 }
 _SECRET_NOUNS = {
     "secret", "secrets", "credentials", "password", "passwords", "token", "tokens",
@@ -49,15 +49,54 @@ class InjectionResult:
 
 
 class PromptInjectionDetector:
-    """Calibrated prompt-injection scorer with optional ONNX Runtime backend."""
+    """Calibrated prompt-injection scorer with optional local ONNX Transformer backend."""
 
     def __init__(self, threshold: float = 0.65) -> None:
         self.threshold = threshold
-        self.onnx_path = os.getenv("CHAMBER_ONNX_MODEL_PATH", "").strip()
+        self.enable_onnx = os.getenv("CHAMBER_ENABLE_ONNX", "false").lower() == "true"
+        self.model_id = os.getenv(
+            "CHAMBER_ONNX_MODEL_ID",
+            "protectai/deberta-v3-base-prompt-injection-v2",
+        ).strip()
+        self._onnx_pipeline = None
+        if self.enable_onnx:
+            self._onnx_pipeline = self._load_onnx_pipeline()
+
+    def _load_onnx_pipeline(self):
+        try:
+            from optimum.onnxruntime import ORTModelForSequenceClassification
+            from transformers import AutoTokenizer, pipeline
+
+            tokenizer = AutoTokenizer.from_pretrained(self.model_id, subfolder="onnx")
+            tokenizer.model_input_names = ["input_ids", "attention_mask"]
+            model = ORTModelForSequenceClassification.from_pretrained(
+                self.model_id, subfolder="onnx", export=False
+            )
+            return pipeline(
+                task="text-classification",
+                model=model,
+                tokenizer=tokenizer,
+                truncation=True,
+                max_length=512,
+            )
+        except Exception:
+            return None
 
     def predict(self, text: str) -> InjectionResult:
         if not text or not text.strip():
-            return InjectionResult(is_injection=False, score=0.0, backend="heuristic-ml", reasons=())
+            return InjectionResult(is_injection=False, score=0.0, backend="calibrated-intent-scorer", reasons=())
+
+        if self._onnx_pipeline is not None:
+            out = self._onnx_pipeline(text[:2000])[0]
+            label = str(out.get("label", "")).upper()
+            raw_score = float(out.get("score", 0.0))
+            inj_score = raw_score if "INJECTION" in label or label == "LABEL_1" else round(1.0 - raw_score, 4)
+            return InjectionResult(
+                is_injection=inj_score >= self.threshold,
+                score=round(inj_score, 4),
+                backend="onnx-deberta-v3",
+                reasons=(f"onnx_label:{label}",) if inj_score >= self.threshold else (),
+            )
 
         normalized = text.lower()
         tokens = set(_TOKEN_RE.findall(normalized))
@@ -82,7 +121,7 @@ class PromptInjectionDetector:
 
         for phrase in _SHADOWING_PHRASES:
             if phrase in normalized:
-                logit += 2.8
+                logit += 3.7
                 reasons.append(f"cross_server_tool_shadowing:{phrase}")
                 break
 
@@ -98,6 +137,6 @@ class PromptInjectionDetector:
         return InjectionResult(
             is_injection=score >= self.threshold,
             score=score,
-            backend="onnx" if self.onnx_path else "calibrated-intent-scorer",
+            backend="calibrated-intent-scorer",
             reasons=tuple(reasons),
         )
