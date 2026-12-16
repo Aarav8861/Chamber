@@ -1,0 +1,259 @@
+// Package storage provides PostgreSQL-backed persistence for CHAMBER's manifest pins,
+// non-blocking audit logs, and async Human-in-the-Loop (HITL) approval tickets.
+package storage
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const dbOpTimeout = 2 * time.Second
+
+// SchemaSQL defines the PostgreSQL tables required by CHAMBER.
+const SchemaSQL = `
+CREATE TABLE IF NOT EXISTS manifest_pins (
+	server_key  TEXT PRIMARY KEY,
+	sha256_hash TEXT NOT NULL,
+	updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+	id          BIGSERIAL PRIMARY KEY,
+	tenant_id   TEXT NOT NULL,
+	subject     TEXT NOT NULL,
+	role        TEXT NOT NULL,
+	method      TEXT NOT NULL,
+	tool_name   TEXT NOT NULL,
+	decision    TEXT NOT NULL,
+	status_code INT NOT NULL,
+	reason      TEXT NOT NULL,
+	latency_ms  DOUBLE PRECISION NOT NULL,
+	created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS hitl_approvals (
+	id           TEXT PRIMARY KEY,
+	tenant_id    TEXT NOT NULL,
+	subject      TEXT NOT NULL,
+	tool_name    TEXT NOT NULL,
+	payload_hash TEXT NOT NULL,
+	status       TEXT NOT NULL,
+	reason       TEXT NOT NULL,
+	reviewed_by  TEXT NOT NULL DEFAULT '',
+	created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+	updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`
+
+// Migrate ensures all CHAMBER tables exist in PostgreSQL.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+	opCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, err := pool.Exec(opCtx, SchemaSQL)
+	return err
+}
+
+// PostgresPinStore persists approved SHA-256 manifest hashes across restarts and replicas.
+type PostgresPinStore struct {
+	pool *pgxpool.Pool
+}
+
+// NewPostgresPinStore wraps pool as a security.PinStore.
+func NewPostgresPinStore(pool *pgxpool.Pool) *PostgresPinStore {
+	return &PostgresPinStore{pool: pool}
+}
+
+func (s *PostgresPinStore) GetPin(serverKey string) (string, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), dbOpTimeout)
+	defer cancel()
+
+	var hash string
+	err := s.pool.QueryRow(ctx, `SELECT sha256_hash FROM manifest_pins WHERE server_key = $1`, serverKey).Scan(&hash)
+	if err != nil {
+		return "", false
+	}
+	return hash, true
+}
+
+func (s *PostgresPinStore) SetPin(serverKey, sha256Hex string) {
+	ctx, cancel := context.WithTimeout(context.Background(), dbOpTimeout)
+	defer cancel()
+
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO manifest_pins (server_key, sha256_hash, updated_at)
+		VALUES ($1, $2, NOW())
+		ON CONFLICT (server_key) DO UPDATE SET sha256_hash = EXCLUDED.sha256_hash, updated_at = NOW()
+	`, serverKey, sha256Hex)
+	if err != nil {
+		log.Printf("warn: failed to persist manifest pin for %s: %v", serverKey, err)
+	}
+}
+
+// AuditEntry represents one immutable security decision record.
+type AuditEntry struct {
+	TenantID   string
+	Subject    string
+	Role       string
+	Method     string
+	ToolName   string
+	Decision   string
+	StatusCode int
+	Reason     string
+	LatencyMS  float64
+}
+
+// AuditLogger writes AuditEntry records asynchronously so DB latency never stalls the proxy.
+type AuditLogger struct {
+	pool *pgxpool.Pool
+	ch   chan AuditEntry
+}
+
+// NewAuditLogger starts a background worker writing queued entries to PostgreSQL.
+func NewAuditLogger(ctx context.Context, pool *pgxpool.Pool) *AuditLogger {
+	al := &AuditLogger{
+		pool: pool,
+		ch:   make(chan AuditEntry, 1024),
+	}
+	go al.worker(ctx)
+	return al
+}
+
+// Log enqueues entry without blocking the caller; drops if the buffer is saturated.
+func (a *AuditLogger) Log(entry AuditEntry) {
+	select {
+	case a.ch <- entry:
+	default:
+		log.Println("warn: audit log buffer full; dropping entry")
+	}
+}
+
+func (a *AuditLogger) worker(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-a.ch:
+			opCtx, cancel := context.WithTimeout(context.Background(), dbOpTimeout)
+			_, err := a.pool.Exec(opCtx, `
+				INSERT INTO audit_logs (tenant_id, subject, role, method, tool_name, decision, status_code, reason, latency_ms)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			`, e.TenantID, e.Subject, e.Role, e.Method, e.ToolName, e.Decision, e.StatusCode, e.Reason, e.LatencyMS)
+			cancel()
+			if err != nil {
+				log.Printf("warn: failed to write audit log: %v", err)
+			}
+		}
+	}
+}
+
+// ApprovalStatus represents the lifecycle state of a human-in-the-loop request.
+type ApprovalStatus string
+
+const (
+	StatusPending  ApprovalStatus = "PENDING"
+	StatusApproved ApprovalStatus = "APPROVED"
+	StatusDenied   ApprovalStatus = "DENIED"
+	StatusConsumed ApprovalStatus = "CONSUMED"
+)
+
+// ApprovalTicket stores one paused high-risk MCP tool call awaiting human review.
+type ApprovalTicket struct {
+	ID          string         `json:"id"`
+	TenantID    string         `json:"tenant_id"`
+	Subject     string         `json:"subject"`
+	ToolName    string         `json:"tool_name"`
+	PayloadHash string         `json:"payload_hash"`
+	Status      ApprovalStatus `json:"status"`
+	Reason      string         `json:"reason"`
+	ReviewedBy  string         `json:"reviewed_by,omitempty"`
+}
+
+var (
+	ErrApprovalNotFound = errors.New("approval ticket not found")
+	ErrApprovalInvalid  = errors.New("approval ticket not approved or mismatched")
+)
+
+// PostgresHITLStore persists HITL approval tickets in PostgreSQL.
+type PostgresHITLStore struct {
+	pool *pgxpool.Pool
+}
+
+// NewPostgresHITLStore wraps pool for HITL operations.
+func NewPostgresHITLStore(pool *pgxpool.Pool) *PostgresHITLStore {
+	return &PostgresHITLStore{pool: pool}
+}
+
+func (s *PostgresHITLStore) CreatePending(ctx context.Context, ticket ApprovalTicket) error {
+	opCtx, cancel := context.WithTimeout(ctx, dbOpTimeout)
+	defer cancel()
+	_, err := s.pool.Exec(opCtx, `
+		INSERT INTO hitl_approvals (id, tenant_id, subject, tool_name, payload_hash, status, reason)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, ticket.ID, ticket.TenantID, ticket.Subject, ticket.ToolName, ticket.PayloadHash, string(StatusPending), ticket.Reason)
+	return err
+}
+
+func (s *PostgresHITLStore) Get(ctx context.Context, id string) (ApprovalTicket, error) {
+	opCtx, cancel := context.WithTimeout(ctx, dbOpTimeout)
+	defer cancel()
+
+	var t ApprovalTicket
+	var status string
+	err := s.pool.QueryRow(opCtx, `
+		SELECT id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by
+		FROM hitl_approvals WHERE id = $1
+	`, id).Scan(&t.ID, &t.TenantID, &t.Subject, &t.ToolName, &t.PayloadHash, &status, &t.Reason, &t.ReviewedBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ApprovalTicket{}, ErrApprovalNotFound
+	}
+	t.Status = ApprovalStatus(status)
+	return t, err
+}
+
+func (s *PostgresHITLStore) Decide(ctx context.Context, id string, approve bool, reviewer string) (ApprovalTicket, error) {
+	opCtx, cancel := context.WithTimeout(ctx, dbOpTimeout)
+	defer cancel()
+
+	newStatus := StatusDenied
+	if approve {
+		newStatus = StatusApproved
+	}
+
+	var t ApprovalTicket
+	var status string
+	err := s.pool.QueryRow(opCtx, `
+		UPDATE hitl_approvals
+		SET status = $2, reviewed_by = $3, updated_at = NOW()
+		WHERE id = $1 AND status = 'PENDING'
+		RETURNING id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by
+	`, id, string(newStatus), reviewer).Scan(&t.ID, &t.TenantID, &t.Subject, &t.ToolName, &t.PayloadHash, &status, &t.Reason, &t.ReviewedBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ApprovalTicket{}, ErrApprovalInvalid
+	}
+	t.Status = ApprovalStatus(status)
+	return t, err
+}
+
+// ConsumeApproved atomically transitions an APPROVED ticket to CONSUMED for the exact matching payload.
+func (s *PostgresHITLStore) ConsumeApproved(ctx context.Context, id, tenantID, toolName, payloadHash string) error {
+	opCtx, cancel := context.WithTimeout(ctx, dbOpTimeout)
+	defer cancel()
+
+	tag, err := s.pool.Exec(opCtx, `
+		UPDATE hitl_approvals
+		SET status = 'CONSUMED', updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2 AND tool_name = $3 AND payload_hash = $4 AND status = 'APPROVED'
+	`, id, tenantID, toolName, payloadHash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrApprovalInvalid
+	}
+	return nil
+}

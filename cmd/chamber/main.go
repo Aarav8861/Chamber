@@ -14,11 +14,14 @@ import (
 	"time"
 
 	"github.com/Aarav8861/Chamber/internal/auth"
+	"github.com/Aarav8861/Chamber/internal/hitl"
 	"github.com/Aarav8861/Chamber/internal/policy"
 	"github.com/Aarav8861/Chamber/internal/proxy"
 	"github.com/Aarav8861/Chamber/internal/ratelimit"
 	"github.com/Aarav8861/Chamber/internal/security"
 	"github.com/Aarav8861/Chamber/internal/sidecar"
+	"github.com/Aarav8861/Chamber/internal/storage"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -42,7 +45,28 @@ func main() {
 	listenAddr := envOrDefault("CHAMBER_LISTEN_ADDR", ":8080")
 	upstreamURL := envOrDefault("CHAMBER_UPSTREAM_URL", "http://localhost:9000")
 
-	manifestGuard := security.NewManifestGuard(security.NewInMemoryPinStore())
+	rootCtx, rootCancel := context.WithCancel(context.Background())
+	defer rootCancel()
+
+	var pinStore security.PinStore = security.NewInMemoryPinStore()
+	var hitlStore hitl.Store = hitl.NewInMemoryStore()
+
+	if pgDSN := os.Getenv("CHAMBER_POSTGRES_DSN"); pgDSN != "" {
+		pool, err := pgxpool.New(rootCtx, pgDSN)
+		if err != nil {
+			log.Fatalf("connect postgres: %v", err)
+		}
+		defer pool.Close()
+		if err := storage.Migrate(rootCtx, pool); err != nil {
+			log.Fatalf("migrate postgres schema: %v", err)
+		}
+		pinStore = storage.NewPostgresPinStore(pool)
+		hitlStore = storage.NewPostgresHITLStore(pool)
+		_ = storage.NewAuditLogger(rootCtx, pool)
+		log.Println("PostgreSQL persistence enabled (manifest_pins, audit_logs, hitl_approvals)")
+	}
+
+	manifestGuard := security.NewManifestGuard(pinStore)
 
 	var scClient *sidecar.Client
 	sidecarFailOpen := strings.EqualFold(envOrDefault("CHAMBER_SIDECAR_FAIL_OPEN", "false"), "true")
@@ -94,6 +118,11 @@ func main() {
 		pipeline = sidecar.SQLMiddleware(scClient, sidecarFailOpen, pipeline)
 		log.Printf("Python guardrail sidecar enabled (SQL AST + ML injection + PII redaction)")
 	}
+
+	hitlPatterns := strings.Split(envOrDefault("CHAMBER_HITL_TOOLS", "delete_*,drop_*,transfer_funds"), ",")
+	hitlGate := hitl.NewGate(hitlStore, hitlPatterns)
+	hitlGate.RegisterRoutes(mux)
+	pipeline = hitlGate.Middleware(pipeline)
 
 	if redisAddr := os.Getenv("CHAMBER_REDIS_ADDR"); redisAddr != "" {
 		rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
