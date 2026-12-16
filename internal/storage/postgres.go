@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/http"
 	"time"
 
+	"github.com/Aarav8861/Chamber/internal/auth"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -45,6 +47,7 @@ CREATE TABLE IF NOT EXISTS hitl_approvals (
 	status       TEXT NOT NULL,
 	reason       TEXT NOT NULL,
 	reviewed_by  TEXT NOT NULL DEFAULT '',
+	expires_at   TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '15 minutes'),
 	created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 	updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -151,6 +154,51 @@ func (a *AuditLogger) worker(ctx context.Context) {
 	}
 }
 
+type statusCapturingWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusCapturingWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusCapturingWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+// AuditMiddleware asynchronously records every request's outcome and latency to PostgreSQL.
+func AuditMiddleware(logger *AuditLogger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusCapturingWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+
+		id, _ := auth.IdentityFromContext(r.Context())
+		decision := "ALLOW"
+		if sw.status >= http.StatusBadRequest {
+			decision = "BLOCK"
+		} else if sw.status == http.StatusAccepted {
+			decision = "HITL_PAUSE"
+		}
+
+		logger.Log(AuditEntry{
+			TenantID:   id.TenantID,
+			Subject:    id.Subject,
+			Role:       id.Role,
+			Method:     r.Method,
+			ToolName:   r.URL.Path,
+			Decision:   decision,
+			StatusCode: sw.status,
+			Reason:     http.StatusText(sw.status),
+			LatencyMS:  float64(time.Since(start).Microseconds()) / 1000.0,
+		})
+	})
+}
+
 // ApprovalStatus represents the lifecycle state of a human-in-the-loop request.
 type ApprovalStatus string
 
@@ -171,6 +219,7 @@ type ApprovalTicket struct {
 	Status      ApprovalStatus `json:"status"`
 	Reason      string         `json:"reason"`
 	ReviewedBy  string         `json:"reviewed_by,omitempty"`
+	ExpiresAt   time.Time      `json:"expires_at"`
 }
 
 var (
@@ -192,9 +241,9 @@ func (s *PostgresHITLStore) CreatePending(ctx context.Context, ticket ApprovalTi
 	opCtx, cancel := context.WithTimeout(ctx, dbOpTimeout)
 	defer cancel()
 	_, err := s.pool.Exec(opCtx, `
-		INSERT INTO hitl_approvals (id, tenant_id, subject, tool_name, payload_hash, status, reason)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-	`, ticket.ID, ticket.TenantID, ticket.Subject, ticket.ToolName, ticket.PayloadHash, string(StatusPending), ticket.Reason)
+		INSERT INTO hitl_approvals (id, tenant_id, subject, tool_name, payload_hash, status, reason, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	`, ticket.ID, ticket.TenantID, ticket.Subject, ticket.ToolName, ticket.PayloadHash, string(StatusPending), ticket.Reason, ticket.ExpiresAt)
 	return err
 }
 
@@ -205,9 +254,9 @@ func (s *PostgresHITLStore) Get(ctx context.Context, id string) (ApprovalTicket,
 	var t ApprovalTicket
 	var status string
 	err := s.pool.QueryRow(opCtx, `
-		SELECT id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by
+		SELECT id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by, expires_at
 		FROM hitl_approvals WHERE id = $1
-	`, id).Scan(&t.ID, &t.TenantID, &t.Subject, &t.ToolName, &t.PayloadHash, &status, &t.Reason, &t.ReviewedBy)
+	`, id).Scan(&t.ID, &t.TenantID, &t.Subject, &t.ToolName, &t.PayloadHash, &status, &t.Reason, &t.ReviewedBy, &t.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ApprovalTicket{}, ErrApprovalNotFound
 	}
@@ -229,9 +278,9 @@ func (s *PostgresHITLStore) Decide(ctx context.Context, id string, approve bool,
 	err := s.pool.QueryRow(opCtx, `
 		UPDATE hitl_approvals
 		SET status = $2, reviewed_by = $3, updated_at = NOW()
-		WHERE id = $1 AND status = 'PENDING'
-		RETURNING id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by
-	`, id, string(newStatus), reviewer).Scan(&t.ID, &t.TenantID, &t.Subject, &t.ToolName, &t.PayloadHash, &status, &t.Reason, &t.ReviewedBy)
+		WHERE id = $1 AND status = 'PENDING' AND expires_at > NOW()
+		RETURNING id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by, expires_at
+	`, id, string(newStatus), reviewer).Scan(&t.ID, &t.TenantID, &t.Subject, &t.ToolName, &t.PayloadHash, &status, &t.Reason, &t.ReviewedBy, &t.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ApprovalTicket{}, ErrApprovalInvalid
 	}
@@ -239,16 +288,17 @@ func (s *PostgresHITLStore) Decide(ctx context.Context, id string, approve bool,
 	return t, err
 }
 
-// ConsumeApproved atomically transitions an APPROVED ticket to CONSUMED for the exact matching payload.
-func (s *PostgresHITLStore) ConsumeApproved(ctx context.Context, id, tenantID, toolName, payloadHash string) error {
+// ConsumeApproved atomically transitions an unexpired, matching APPROVED ticket to CONSUMED.
+func (s *PostgresHITLStore) ConsumeApproved(ctx context.Context, id, tenantID, subject, toolName, payloadHash string) error {
 	opCtx, cancel := context.WithTimeout(ctx, dbOpTimeout)
 	defer cancel()
 
 	tag, err := s.pool.Exec(opCtx, `
 		UPDATE hitl_approvals
 		SET status = 'CONSUMED', updated_at = NOW()
-		WHERE id = $1 AND tenant_id = $2 AND tool_name = $3 AND payload_hash = $4 AND status = 'APPROVED'
-	`, id, tenantID, toolName, payloadHash)
+		WHERE id = $1 AND tenant_id = $2 AND subject = $3 AND tool_name = $4 AND payload_hash = $5
+		  AND status = 'APPROVED' AND expires_at > NOW()
+	`, id, tenantID, subject, toolName, payloadHash)
 	if err != nil {
 		return err
 	}

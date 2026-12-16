@@ -50,6 +50,7 @@ func main() {
 
 	var pinStore security.PinStore = security.NewInMemoryPinStore()
 	var hitlStore hitl.Store = hitl.NewInMemoryStore()
+	var auditLogger *storage.AuditLogger
 
 	if pgDSN := os.Getenv("CHAMBER_POSTGRES_DSN"); pgDSN != "" {
 		pool, err := pgxpool.New(rootCtx, pgDSN)
@@ -62,7 +63,7 @@ func main() {
 		}
 		pinStore = storage.NewPostgresPinStore(pool)
 		hitlStore = storage.NewPostgresHITLStore(pool)
-		_ = storage.NewAuditLogger(rootCtx, pool)
+		auditLogger = storage.NewAuditLogger(rootCtx, pool)
 		log.Println("PostgreSQL persistence enabled (manifest_pins, audit_logs, hitl_approvals)")
 	}
 
@@ -119,9 +120,27 @@ func main() {
 		log.Printf("Python guardrail sidecar enabled (SQL AST + ML injection + PII redaction)")
 	}
 
+	var jwtVerifier *auth.Verifier
+	if jwtSecret := os.Getenv("CHAMBER_JWT_SECRET"); jwtSecret != "" {
+		jwtAudience := os.Getenv("CHAMBER_JWT_AUDIENCE")
+		var err error
+		jwtVerifier, err = auth.NewVerifier(jwtSecret, jwtAudience)
+		if err != nil {
+			log.Fatalf("invalid JWT config: %v", err)
+		}
+	} else {
+		log.Println("WARNING: CHAMBER_JWT_SECRET not set; running without JWT enforcement (dev mode only)")
+	}
+
 	hitlPatterns := strings.Split(envOrDefault("CHAMBER_HITL_TOOLS", "delete_*,drop_*,transfer_funds"), ",")
-	hitlGate := hitl.NewGate(hitlStore, hitlPatterns)
-	hitlGate.RegisterRoutes(mux)
+	hitlGate := hitl.NewGate(hitlStore, hitlPatterns, jwtVerifier != nil)
+	var routeWrap func(http.Handler) http.Handler
+	if jwtVerifier != nil {
+		routeWrap = func(h http.Handler) http.Handler {
+			return auth.Middleware(jwtVerifier, h)
+		}
+	}
+	hitlGate.RegisterRoutes(mux, routeWrap)
 	pipeline = hitlGate.Middleware(pipeline)
 
 	if redisAddr := os.Getenv("CHAMBER_REDIS_ADDR"); redisAddr != "" {
@@ -147,15 +166,12 @@ func main() {
 	}
 	pipeline = policy.Middleware(opaEngine, pipeline)
 
-	if jwtSecret := os.Getenv("CHAMBER_JWT_SECRET"); jwtSecret != "" {
-		jwtAudience := os.Getenv("CHAMBER_JWT_AUDIENCE")
-		verifier, err := auth.NewVerifier(jwtSecret, jwtAudience)
-		if err != nil {
-			log.Fatalf("invalid JWT config: %v", err)
-		}
-		pipeline = auth.Middleware(verifier, pipeline)
-	} else {
-		log.Println("WARNING: CHAMBER_JWT_SECRET not set; running without JWT enforcement (dev mode only)")
+	if auditLogger != nil {
+		pipeline = storage.AuditMiddleware(auditLogger, pipeline)
+	}
+
+	if jwtVerifier != nil {
+		pipeline = auth.Middleware(jwtVerifier, pipeline)
 	}
 
 	allowedOrigins := strings.Split(envOrDefault("CHAMBER_ALLOWED_ORIGINS", "http://localhost:3000"), ",")

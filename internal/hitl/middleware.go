@@ -14,36 +14,54 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Aarav8861/Chamber/internal/auth"
 	"github.com/Aarav8861/Chamber/internal/storage"
 )
 
-const maxHITLBodyBytes = 2 << 20 // 2 MiB
+const (
+	maxHITLBodyBytes   = 2 << 20 // 2 MiB
+	defaultTicketTTL   = 15 * time.Minute
+)
 
 // Store abstracts HITL ticket persistence (InMemoryStore for dev/tests, PostgresHITLStore for prod).
 type Store interface {
 	CreatePending(ctx context.Context, ticket storage.ApprovalTicket) error
 	Get(ctx context.Context, id string) (storage.ApprovalTicket, error)
 	Decide(ctx context.Context, id string, approve bool, reviewer string) (storage.ApprovalTicket, error)
-	ConsumeApproved(ctx context.Context, id, tenantID, toolName, payloadHash string) error
+	ConsumeApproved(ctx context.Context, id, tenantID, subject, toolName, payloadHash string) error
 }
 
 // InMemoryStore is a thread-safe in-memory HITL Store for local development and tests.
 type InMemoryStore struct {
 	mu      sync.Mutex
 	tickets map[string]storage.ApprovalTicket
+	now     func() time.Time
 }
 
 // NewInMemoryStore creates an empty InMemoryStore.
 func NewInMemoryStore() *InMemoryStore {
-	return &InMemoryStore{tickets: make(map[string]storage.ApprovalTicket)}
+	return &InMemoryStore{
+		tickets: make(map[string]storage.ApprovalTicket),
+		now:     time.Now,
+	}
+}
+
+// SetClock overrides the clock (used in tests for expiration verification).
+func (s *InMemoryStore) SetClock(fn func() time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.now = fn
 }
 
 func (s *InMemoryStore) CreatePending(_ context.Context, ticket storage.ApprovalTicket) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ticket.Status = storage.StatusPending
+	if ticket.ExpiresAt.IsZero() {
+		ticket.ExpiresAt = s.now().Add(defaultTicketTTL)
+	}
 	s.tickets[ticket.ID] = ticket
 	return nil
 }
@@ -62,7 +80,7 @@ func (s *InMemoryStore) Decide(_ context.Context, id string, approve bool, revie
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tickets[id]
-	if !ok || t.Status != storage.StatusPending {
+	if !ok || t.Status != storage.StatusPending || s.now().After(t.ExpiresAt) {
 		return storage.ApprovalTicket{}, storage.ErrApprovalInvalid
 	}
 	if approve {
@@ -75,7 +93,7 @@ func (s *InMemoryStore) Decide(_ context.Context, id string, approve bool, revie
 	return t, nil
 }
 
-func (s *InMemoryStore) ConsumeApproved(_ context.Context, id, tenantID, toolName, payloadHash string) error {
+func (s *InMemoryStore) ConsumeApproved(_ context.Context, id, tenantID, subject, toolName, payloadHash string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tickets[id]
@@ -83,7 +101,9 @@ func (s *InMemoryStore) ConsumeApproved(_ context.Context, id, tenantID, toolNam
 		return storage.ErrApprovalInvalid
 	}
 	if t.Status != storage.StatusApproved ||
+		s.now().After(t.ExpiresAt) ||
 		t.TenantID != tenantID ||
+		t.Subject != subject ||
 		t.ToolName != toolName ||
 		t.PayloadHash != payloadHash {
 		return storage.ErrApprovalInvalid
@@ -97,17 +117,29 @@ func (s *InMemoryStore) ConsumeApproved(_ context.Context, id, tenantID, toolNam
 type Gate struct {
 	store            Store
 	highRiskPatterns []string
+	requireAdmin     bool
+	now              func() time.Time
 }
 
 // NewGate creates a HITL Gate backed by store.
-func NewGate(store Store, highRiskPatterns []string) *Gate {
+func NewGate(store Store, highRiskPatterns []string, requireAdmin bool) *Gate {
 	cleaned := make([]string, 0, len(highRiskPatterns))
 	for _, p := range highRiskPatterns {
 		if trimmed := strings.TrimSpace(p); trimmed != "" {
 			cleaned = append(cleaned, trimmed)
 		}
 	}
-	return &Gate{store: store, highRiskPatterns: cleaned}
+	return &Gate{
+		store:            store,
+		highRiskPatterns: cleaned,
+		requireAdmin:     requireAdmin,
+		now:              time.Now,
+	}
+}
+
+// SetClock overrides the gate clock for ticket expiration tests.
+func (g *Gate) SetClock(fn func() time.Time) {
+	g.now = fn
 }
 
 func (g *Gate) requiresApproval(toolName string) bool {
@@ -147,7 +179,7 @@ type rpcToolCall struct {
 }
 
 // Middleware pauses high-risk tools/call requests with 202 Accepted until an admin approves
-// and the caller retries with X-Chamber-Approval-Id.
+// and the exact same caller retries within TTL with X-Chamber-Approval-Id.
 func (g *Gate) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || len(g.highRiskPatterns) == 0 {
@@ -200,6 +232,7 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 				PayloadHash: payloadHash,
 				Status:      storage.StatusPending,
 				Reason:      fmt.Sprintf("high-risk tool %q requires human approval", rpc.Params.Name),
+				ExpiresAt:   g.now().Add(defaultTicketTTL),
 			})
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{
@@ -219,12 +252,12 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if err := g.store.ConsumeApproved(r.Context(), approvalID, tenant, rpc.Params.Name, payloadHash); err != nil {
+		if err := g.store.ConsumeApproved(r.Context(), approvalID, tenant, subject, rpc.Params.Name, payloadHash); err != nil {
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"jsonrpc": "2.0",
 				"error": map[string]any{
 					"code":    -32025,
-					"message": "HITL approval missing, denied, already consumed, or payload mismatch",
+					"message": "HITL approval missing, expired, denied, already consumed, or caller/payload mismatch",
 				},
 			})
 			return
@@ -235,8 +268,13 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 }
 
 // RegisterRoutes mounts GET/POST /v1/approvals/{id}... endpoints onto mux.
-func (g *Gate) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/approvals/{id}", func(w http.ResponseWriter, r *http.Request) {
+// Optional wrap (e.g. auth.Middleware) protects routes when JWT authentication is enabled.
+func (g *Gate) RegisterRoutes(mux *http.ServeMux, wrap func(http.Handler) http.Handler) {
+	if wrap == nil {
+		wrap = func(h http.Handler) http.Handler { return h }
+	}
+
+	getHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ticket, err := g.store.Get(r.Context(), r.PathValue("id"))
 		if errors.Is(err, storage.ErrApprovalNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "approval not found"})
@@ -249,23 +287,29 @@ func (g *Gate) RegisterRoutes(mux *http.ServeMux) {
 		writeJSON(w, http.StatusOK, ticket)
 	})
 
-	decide := func(approve bool) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
+	decide := func(approve bool) http.Handler {
+		return wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id, ok := auth.IdentityFromContext(r.Context())
+			if g.requireAdmin && (!ok || id.Role != "admin") {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "admin role required to approve or deny HITL tickets"})
+				return
+			}
 			reviewer := "admin"
-			if id, ok := auth.IdentityFromContext(r.Context()); ok && id.Subject != "" {
+			if ok && id.Subject != "" {
 				reviewer = id.Subject
 			}
 			ticket, err := g.store.Decide(r.Context(), r.PathValue("id"), approve, reviewer)
 			if err != nil {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": "approval not found or no longer pending"})
+				writeJSON(w, http.StatusConflict, map[string]string{"error": "approval not found, expired, or no longer pending"})
 				return
 			}
 			writeJSON(w, http.StatusOK, ticket)
-		}
+		}))
 	}
 
-	mux.HandleFunc("POST /v1/approvals/{id}/approve", decide(true))
-	mux.HandleFunc("POST /v1/approvals/{id}/deny", decide(false))
+	mux.Handle("GET /v1/approvals/{id}", wrap(getHandler))
+	mux.Handle("POST /v1/approvals/{id}/approve", decide(true))
+	mux.Handle("POST /v1/approvals/{id}/deny", decide(false))
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
