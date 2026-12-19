@@ -3,13 +3,16 @@
 package admin
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Aarav8861/Chamber/internal/auth"
+	"github.com/Aarav8861/Chamber/internal/policy"
 	"github.com/Aarav8861/Chamber/internal/router"
 	"github.com/Aarav8861/Chamber/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,12 +23,18 @@ type Server struct {
 	store        storage.ControlPlaneStore
 	router       *router.MultiRouter
 	pool         *pgxpool.Pool
+	opaEngine    *policy.Engine
 	requireAdmin bool
 }
 
 // NewServer constructs an admin API Server.
 func NewServer(store storage.ControlPlaneStore, mr *router.MultiRouter, pool *pgxpool.Pool, requireAdmin bool) *Server {
 	return &Server{store: store, router: mr, pool: pool, requireAdmin: requireAdmin}
+}
+
+// SetOPAEngine enables live OPA Rego dry-run testing at POST /v1/admin/policy/test.
+func (s *Server) SetOPAEngine(engine *policy.Engine) {
+	s.opaEngine = engine
 }
 
 func (s *Server) checkAdmin(w http.ResponseWriter, r *http.Request) bool {
@@ -172,5 +181,73 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux, wrap func(http.Handler) http
 			return
 		}
 		storage.WriteJSON(w, http.StatusOK, entries)
+	})))
+
+	mux.Handle("POST /v1/admin/policy/test", wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.checkAdmin(w, r) {
+			return
+		}
+		if s.opaEngine == nil {
+			storage.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "OPA engine not configured"})
+			return
+		}
+		var req struct {
+			Role     string `json:"role"`
+			TenantID string `json:"tenant_id"`
+			Method   string `json:"method"`
+			Tool     string `json:"tool"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			storage.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
+			return
+		}
+		if req.Method == "" {
+			req.Method = "tools/call"
+		}
+		allowed, err := s.opaEngine.Allow(r.Context(), policy.Input{
+			Identity: auth.Identity{Subject: "dry-run", Role: req.Role, TenantID: req.TenantID},
+			Method:   req.Method,
+			Tool:     req.Tool,
+		})
+		if err != nil {
+			storage.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		decision := "BLOCK"
+		if allowed {
+			decision = "ALLOW"
+		}
+		storage.WriteJSON(w, http.StatusOK, map[string]any{
+			"allowed":  allowed,
+			"decision": decision,
+			"role":     req.Role,
+			"method":   req.Method,
+			"tool":     req.Tool,
+		})
+	})))
+
+	mux.Handle("POST /v1/admin/webhook/test", wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.checkAdmin(w, r) {
+			return
+		}
+		var req struct {
+			URL string `json:"url"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.URL) == "" {
+			storage.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "valid webhook url required"})
+			return
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"event": "chamber.webhook.test",
+			"text":  "CHAMBER HITL webhook test succeeded.",
+		})
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Post(req.URL, "application/json", bytes.NewReader(payload))
+		if err != nil {
+			storage.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		_ = resp.Body.Close()
+		storage.WriteJSON(w, http.StatusOK, map[string]any{"sent": true, "status_code": resp.StatusCode})
 	})))
 }

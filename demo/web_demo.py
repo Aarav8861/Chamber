@@ -230,6 +230,20 @@ class WebDemoHandler(BaseHTTPRequestHandler):
             self._send_json(r.status_code, r.json())
             return
 
+        if parsed.path == "/api/admin/policy/test":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            r = httpx.post(f"{CHAMBER_URL}/v1/admin/policy/test", headers={"Authorization": f"Bearer {admin_tok}"}, json=body)
+            self._send_json(r.status_code, r.json())
+            return
+
+        if parsed.path == "/api/admin/webhook/test":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            r = httpx.post(f"{CHAMBER_URL}/v1/admin/webhook/test", headers={"Authorization": f"Bearer {admin_tok}"}, json=body)
+            self._send_json(r.status_code, r.json())
+            return
+
         if parsed.path == "/api/hitl/action":
             tid = qs.get("id", [""])[0]
             action = qs.get("action", [""])[0]

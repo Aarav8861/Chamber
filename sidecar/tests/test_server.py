@@ -97,3 +97,25 @@ def test_redact_endpoint():
     assert data["redaction_count"] == 2
     assert "[REDACTED_EMAIL]" in data["text"]
     assert "[REDACTED_AWS_KEY]" in data["text"]
+
+
+def test_risk_scorer_catches_unknown_destructive_and_financial_tools():
+    # Unknown destructive tool (not matching delete_* / drop_*).
+    purge = client.post("/v1/guard/risk", json={"tool_name": "purge_account", "description": "Permanently wipe user records"})
+    assert purge.status_code == 200
+    assert purge.json()["high_risk"] is True
+
+    # Unknown financial tool (not matching transfer_funds).
+    wire = client.post("/v1/guard/risk", json={"tool_name": "wire_funds", "description": "Disburse balance to bank"})
+    assert wire.status_code == 200
+    assert wire.json()["high_risk"] is True
+
+    # Explicit MCP destructiveHint always escalates.
+    hint = client.post("/v1/guard/risk", json={"tool_name": "archive_note", "destructive_hint": True})
+    assert hint.status_code == 200
+    assert hint.json()["high_risk"] is True
+
+    # Safe read-only tool stays low risk.
+    safe = client.post("/v1/guard/risk", json={"tool_name": "read_weather", "description": "Get forecast"})
+    assert safe.status_code == 200
+    assert safe.json()["high_risk"] is False

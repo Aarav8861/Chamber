@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from guardrails.injection_detector import PromptInjectionDetector
 from guardrails.pii_redactor import redact_sensitive_text
+from guardrails.risk_scorer import score_tool_risk
 from guardrails.sql_guard import SQLPolicyViolation, inspect_and_rewrite_sql
 
 app = FastAPI(title="CHAMBER Guardrail Sidecar", version="0.2.0")
@@ -48,6 +49,19 @@ class RedactResponse(BaseModel):
     text: str
     redacted_types: list[str]
     redaction_count: int
+
+
+class RiskRequest(BaseModel):
+    tool_name: str
+    description: str = ""
+    destructive_hint: bool = False
+    threshold: float = Field(default=0.65, ge=0.0, le=1.0)
+
+
+class RiskResponse(BaseModel):
+    high_risk: bool
+    score: float
+    reasons: list[str]
 
 
 @app.get("/healthz")
@@ -94,4 +108,19 @@ def guard_redact(req: RedactRequest) -> RedactResponse:
         text=res.text,
         redacted_types=list(res.redacted_types),
         redaction_count=res.redaction_count,
+    )
+
+
+@app.post("/v1/guard/risk", response_model=RiskResponse)
+def guard_risk(req: RiskRequest) -> RiskResponse:
+    res = score_tool_risk(
+        req.tool_name,
+        description=req.description,
+        destructive_hint=req.destructive_hint,
+        threshold=req.threshold,
+    )
+    return RiskResponse(
+        high_risk=res.high_risk,
+        score=res.score,
+        reasons=list(res.reasons),
     )

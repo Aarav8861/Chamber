@@ -78,6 +78,7 @@ func main() {
 	}
 
 	manifestGuard := security.NewManifestGuard(pinStore)
+	cachedCP := storage.NewCachedConfigStore(cpStore, 10*time.Second)
 
 	var scClient *sidecar.Client
 	sidecarFailOpen := strings.EqualFold(envOrDefault("CHAMBER_SIDECAR_FAIL_OPEN", "false"), "true")
@@ -115,7 +116,7 @@ func main() {
 		log.Fatalf("invalid upstream configuration: %v", err)
 	}
 
-	multiRouter := router.NewMultiRouter(cpStore, defaultProxy, inspector)
+	multiRouter := router.NewMultiRouter(cachedCP, defaultProxy, inspector)
 
 	mux := http.NewServeMux()
 	promMetrics := metrics.NewRecorder()
@@ -133,8 +134,25 @@ func main() {
 	var pipeline http.Handler = multiRouter
 
 	if scClient != nil {
-		pipeline = sidecar.SQLMiddleware(scClient, sidecarFailOpen, pipeline)
-		log.Printf("Python guardrail sidecar enabled (SQL AST + ML injection + PII redaction)")
+		sqlCfgFn := func(ctx context.Context, tenantID string) sidecar.SQLGuardRequestOptions {
+			cfg, err := cachedCP.GetTenantConfig(ctx, tenantID)
+			if err != nil {
+				return sidecar.SQLGuardRequestOptions{}
+			}
+			var tables []string
+			for _, t := range strings.Split(cfg.AllowedTables, ",") {
+				if trimmed := strings.TrimSpace(t); trimmed != "" {
+					tables = append(tables, trimmed)
+				}
+			}
+			return sidecar.SQLGuardRequestOptions{
+				TenantColumn:  cfg.TenantColumn,
+				AllowedTables: tables,
+				MaxLimit:      cfg.SQLMaxLimit,
+			}
+		}
+		pipeline = sidecar.SQLMiddleware(scClient, sidecarFailOpen, pipeline, sqlCfgFn)
+		log.Printf("Python guardrail sidecar enabled (SQL AST + hot-reload tenant config + ML injection + PII redaction)")
 	}
 
 	// Auth: prefer OAuth 2.1 JWKS (RS256/ES256) when CHAMBER_JWKS_URL is set, else HS256 JWT.
@@ -163,11 +181,27 @@ func main() {
 		}
 	}
 
-	adminSrv := admin.NewServer(cpStore, multiRouter, pgPool, tokenVerifier != nil)
+	adminSrv := admin.NewServer(cachedCP, multiRouter, pgPool, tokenVerifier != nil)
 	adminSrv.RegisterRoutes(mux, routeWrap)
 
 	hitlPatterns := strings.Split(envOrDefault("CHAMBER_HITL_TOOLS", "delete_*,drop_*,transfer_funds"), ",")
 	hitlGate := hitl.NewGate(hitlStore, hitlPatterns, tokenVerifier != nil)
+	hitlGate.SetPatternsProvider(func(ctx context.Context, tenantID string) []string {
+		cfg, err := cachedCP.GetTenantConfig(ctx, tenantID)
+		if err != nil || strings.TrimSpace(cfg.HITLTools) == "" {
+			return nil
+		}
+		return strings.Split(cfg.HITLTools, ",")
+	})
+	if scClient != nil {
+		hitlGate.SetRiskChecker(func(ctx context.Context, toolName string) (bool, string) {
+			res, err := scClient.CheckRisk(ctx, toolName, "")
+			if err != nil || !res.HighRisk {
+				return false, ""
+			}
+			return true, "Layer-2 semantic risk scorer flagged " + toolName + " (reasons: " + strings.Join(res.Reasons, ",") + ")"
+		})
+	}
 	if wh := os.Getenv("CHAMBER_HITL_WEBHOOK_URL"); wh != "" {
 		hitlGate.SetWebhookURL(wh)
 		log.Println("HITL webhook alerts enabled")
@@ -196,6 +230,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load OPA policy %q: %v", policyPath, err)
 	}
+	adminSrv.SetOPAEngine(opaEngine)
 	pipeline = policy.Middleware(opaEngine, pipeline)
 
 	if auditLogger != nil {

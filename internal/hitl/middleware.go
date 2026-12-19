@@ -113,14 +113,30 @@ func (s *InMemoryStore) ConsumeApproved(_ context.Context, id, tenantID, subject
 	return nil
 }
 
-// Gate enforces human approval for high-risk tool patterns (exact names or prefix* globs).
+// RiskChecker evaluates unknown tools (Layer 2 semantic HITL) when Layer 1 patterns do not match.
+type RiskChecker func(ctx context.Context, toolName string) (highRisk bool, reason string)
+
+// Gate enforces human approval for high-risk tool patterns (Layer 1) and optional
+// semantic risk scoring (Layer 2).
 type Gate struct {
-	store            Store
-	highRiskPatterns []string
-	requireAdmin     bool
-	webhookURL       string
-	webhookClient    *http.Client
-	now              func() time.Time
+	store             Store
+	highRiskPatterns  []string
+	patternsProvider  func(ctx context.Context, tenantID string) []string
+	riskChecker       RiskChecker
+	requireAdmin      bool
+	webhookURL        string
+	webhookClient     *http.Client
+	now               func() time.Time
+}
+
+// SetPatternsProvider supplies hot-reloaded per-tenant HITL tool patterns.
+func (g *Gate) SetPatternsProvider(fn func(ctx context.Context, tenantID string) []string) {
+	g.patternsProvider = fn
+}
+
+// SetRiskChecker enables Layer-2 AI/semantic risk detection for unknown tools.
+func (g *Gate) SetRiskChecker(fn RiskChecker) {
+	g.riskChecker = fn
 }
 
 // NewGate creates a HITL Gate backed by store.
@@ -176,17 +192,31 @@ func (g *Gate) SetClock(fn func() time.Time) {
 	g.now = fn
 }
 
-func (g *Gate) requiresApproval(toolName string) bool {
-	for _, pat := range g.highRiskPatterns {
-		if strings.HasSuffix(pat, "*") {
-			if strings.HasPrefix(toolName, strings.TrimSuffix(pat, "*")) {
-				return true
-			}
-		} else if toolName == pat {
-			return true
+func (g *Gate) requiresApproval(ctx context.Context, tenantID, toolName string) (bool, string) {
+	patterns := g.highRiskPatterns
+	if g.patternsProvider != nil {
+		if dynamic := g.patternsProvider(ctx, tenantID); len(dynamic) > 0 {
+			patterns = dynamic
 		}
 	}
-	return false
+	for _, pat := range patterns {
+		if strings.HasSuffix(pat, "*") {
+			if strings.HasPrefix(toolName, strings.TrimSuffix(pat, "*")) {
+				return true, fmt.Sprintf("high-risk tool %q matched Layer-1 rule %q", toolName, pat)
+			}
+		} else if toolName == pat {
+			return true, fmt.Sprintf("high-risk tool %q matched Layer-1 rule %q", toolName, pat)
+		}
+	}
+	if g.riskChecker != nil {
+		if risky, reason := g.riskChecker(ctx, toolName); risky {
+			if reason == "" {
+				reason = fmt.Sprintf("tool %q flagged by Layer-2 semantic risk scorer", toolName)
+			}
+			return true, reason
+		}
+	}
+	return false, ""
 }
 
 func newApprovalID() string {
@@ -238,11 +268,6 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if !g.requiresApproval(rpc.Params.Name) {
-			next.ServeHTTP(w, r)
-			return
-		}
-
 		id, _ := auth.IdentityFromContext(r.Context())
 		tenant := id.TenantID
 		if tenant == "" {
@@ -251,6 +276,12 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 		subject := id.Subject
 		if subject == "" {
 			subject = "anonymous"
+		}
+
+		needApproval, riskReason := g.requiresApproval(r.Context(), tenant, rpc.Params.Name)
+		if !needApproval {
+			next.ServeHTTP(w, r)
+			return
 		}
 
 		payloadHash := hashCallPayload(rpc.Params.Name, rpc.Params.Arguments)
@@ -265,7 +296,7 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 				ToolName:    rpc.Params.Name,
 				PayloadHash: payloadHash,
 				Status:      storage.StatusPending,
-				Reason:      fmt.Sprintf("high-risk tool %q requires human approval", rpc.Params.Name),
+				Reason:      riskReason,
 				ExpiresAt:   g.now().Add(defaultTicketTTL),
 			}
 			err := g.store.CreatePending(r.Context(), ticket)

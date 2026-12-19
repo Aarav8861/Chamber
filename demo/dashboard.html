@@ -331,7 +331,7 @@
     <section class="tab" id="tab-settings">
       <div class="charts-grid">
         <div class="card">
-          <div class="card-title">Live Per-Tenant Policy &amp; Guardrail Config (<code>acme</code>)</div>
+          <div class="card-title"><span>Live Per-Tenant Policy &amp; Guardrail Config (<code>acme</code>)</span></div>
           <div style="display:grid;gap:8px;font-size:12px;">
             <label>Rate Limit (Max Calls / Window sec)<div style="display:flex;gap:8px;margin-top:3px;"><input id="cfgBudget" type="number" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"><input id="cfgWindow" type="number" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></div></label>
             <label>HITL High-Risk Tool Patterns<input id="cfgHitl" style="width:100%;margin-top:3px;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></label>
@@ -345,7 +345,7 @@
         </div>
 
         <div class="card">
-          <div class="card-title">Dynamic MCP Upstream Registry (<code>/mcp/{name}</code>)</div>
+          <div class="card-title"><span>Dynamic MCP Upstream Registry (<code>/mcp/{name}</code>)</span></div>
           <div style="display:flex;gap:8px;margin-bottom:10px;">
             <input id="srvName" placeholder="name (e.g. github)" style="width:35%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
             <input id="srvUrl" placeholder="http://127.0.0.1:9000" style="flex:1;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
@@ -355,6 +355,25 @@
             <thead><tr><th>Name</th><th>Route</th><th>Upstream URL</th><th>Action</th></tr></thead>
             <tbody id="serversBody"></tbody>
           </table>
+
+          <div class="card-title" style="margin-top:18px;"><span>OPA Rego Live Dry-Run Tester</span></div>
+          <div style="display:flex;gap:8px;margin-bottom:8px;">
+            <select id="dryRole" style="background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+              <option value="intern">intern</option>
+              <option value="engineer">engineer</option>
+              <option value="admin">admin</option>
+            </select>
+            <input id="dryTool" value="query_db" style="flex:1;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+            <button class="action-btn approve" onclick="testOPA()">Dry-Run</button>
+          </div>
+          <div id="dryResult" style="font-size:12px;font-family:var(--mono);min-height:18px;margin-bottom:12px;"></div>
+
+          <div class="card-title"><span>HITL Webhook Alert Tester</span></div>
+          <div style="display:flex;gap:8px;">
+            <input id="whUrl" placeholder="https://hooks.slack.com/services/..." style="flex:1;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+            <button class="action-btn replay" onclick="testWebhook()">Test Webhook</button>
+          </div>
+          <div id="whResult" style="font-size:12px;font-family:var(--mono);margin-top:6px;"></div>
         </div>
       </div>
     </section>
@@ -430,6 +449,33 @@ async function addServer() {
 async function deleteServer(name) {
   await fetch('/api/admin/servers/delete?name=' + encodeURIComponent(name), {method:'POST'});
   await loadSettings();
+}
+
+async function testOPA() {
+  const role = document.getElementById('dryRole').value;
+  const tool = document.getElementById('dryTool').value.trim();
+  const r = await fetch('/api/admin/policy/test', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({role, tenant_id:'acme', method:'tools/call', tool})
+  }).then(x => x.json());
+  const el = document.getElementById('dryResult');
+  el.style.color = r.allowed ? '#6ee7b7' : '#fda4af';
+  el.textContent = `Decision: ${r.decision} (role=${r.role}, tool=${r.tool})`;
+}
+
+async function testWebhook() {
+  const url = document.getElementById('whUrl').value.trim();
+  if (!url) return;
+  const res = await fetch('/api/admin/webhook/test', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({url})
+  });
+  const data = await res.json();
+  const el = document.getElementById('whResult');
+  el.style.color = res.ok ? '#6ee7b7' : '#fda4af';
+  el.textContent = res.ok ? `Sent! HTTP ${data.status_code}` : `Failed: ${data.error || res.status}`;
 }
 
 function paintPipeline(stoppedAt, status) {

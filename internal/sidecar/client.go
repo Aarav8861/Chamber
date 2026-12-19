@@ -88,12 +88,48 @@ func (c *Client) postJSON(ctx context.Context, path string, reqBody, out any) er
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
+// SQLGuardRequestOptions carries live per-tenant SQL policy settings to Python.
+type SQLGuardRequestOptions struct {
+	TenantColumn  string
+	AllowedTables []string
+	MaxLimit      int
+}
+
+// RiskResponse mirrors POST /v1/guard/risk.
+type RiskResponse struct {
+	HighRisk bool     `json:"high_risk"`
+	Score    float64  `json:"score"`
+	Reasons  []string `json:"reasons"`
+}
+
 // GuardSQL asks the Python sqlglot engine to validate and tenant-isolate rawSQL.
-func (c *Client) GuardSQL(ctx context.Context, rawSQL, tenantID string) (SQLGuardResponse, error) {
-	var out SQLGuardResponse
-	err := c.postJSON(ctx, "/v1/guard/sql", map[string]string{
+func (c *Client) GuardSQL(ctx context.Context, rawSQL, tenantID string, opts ...SQLGuardRequestOptions) (SQLGuardResponse, error) {
+	body := map[string]any{
 		"sql":       rawSQL,
 		"tenant_id": tenantID,
+	}
+	if len(opts) > 0 {
+		if opts[0].TenantColumn != "" {
+			body["tenant_column"] = opts[0].TenantColumn
+		}
+		if len(opts[0].AllowedTables) > 0 {
+			body["allowed_tables"] = opts[0].AllowedTables
+		}
+		if opts[0].MaxLimit > 0 {
+			body["max_limit"] = opts[0].MaxLimit
+		}
+	}
+	var out SQLGuardResponse
+	err := c.postJSON(ctx, "/v1/guard/sql", body, &out)
+	return out, err
+}
+
+// CheckRisk asks Python's Layer-2 semantic risk scorer whether an unknown tool needs HITL approval.
+func (c *Client) CheckRisk(ctx context.Context, toolName, description string) (RiskResponse, error) {
+	var out RiskResponse
+	err := c.postJSON(ctx, "/v1/guard/risk", map[string]any{
+		"tool_name":   toolName,
+		"description": description,
 	}, &out)
 	return out, err
 }
@@ -180,8 +216,15 @@ func (c *Client) InspectResponse(ctx context.Context, body []byte, failOpen bool
 	return nil
 }
 
+// SQLConfigProvider supplies live per-tenant SQL guardrail settings (optional).
+type SQLConfigProvider func(ctx context.Context, tenantID string) SQLGuardRequestOptions
+
 // SQLMiddleware inspects and rewrites SQL arguments inside tools/call payloads before forwarding.
-func SQLMiddleware(client *Client, failOpen bool, next http.Handler) http.Handler {
+func SQLMiddleware(client *Client, failOpen bool, next http.Handler, cfgProvider ...SQLConfigProvider) http.Handler {
+	var getOpts SQLConfigProvider
+	if len(cfgProvider) > 0 {
+		getOpts = cfgProvider[0]
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			next.ServeHTTP(w, r)
@@ -233,7 +276,11 @@ func SQLMiddleware(client *Client, failOpen bool, next http.Handler) http.Handle
 			tenantID = "default"
 		}
 
-		res, err := client.GuardSQL(r.Context(), rawSQL, tenantID)
+		var guardOpts []SQLGuardRequestOptions
+		if getOpts != nil {
+			guardOpts = append(guardOpts, getOpts(r.Context(), tenantID))
+		}
+		res, err := client.GuardSQL(r.Context(), rawSQL, tenantID, guardOpts...)
 		if err != nil {
 			if failOpen {
 				next.ServeHTTP(w, r)
