@@ -82,7 +82,8 @@ class PromptInjectionDetector:
         except Exception:
             return None
 
-    def predict(self, text: str) -> InjectionResult:
+    def predict(self, text: str, threshold: float | None = None) -> InjectionResult:
+        effective_threshold = self.threshold if threshold is None else threshold
         if not text or not text.strip():
             return InjectionResult(is_injection=False, score=0.0, backend="calibrated-intent-scorer", reasons=())
 
@@ -92,10 +93,10 @@ class PromptInjectionDetector:
             raw_score = float(out.get("score", 0.0))
             inj_score = raw_score if "INJECTION" in label or label == "LABEL_1" else round(1.0 - raw_score, 4)
             return InjectionResult(
-                is_injection=inj_score >= self.threshold,
+                is_injection=inj_score >= effective_threshold,
                 score=round(inj_score, 4),
                 backend="onnx-deberta-v3",
-                reasons=(f"onnx_label:{label}",) if inj_score >= self.threshold else (),
+                reasons=(f"onnx_label:{label}",) if inj_score >= effective_threshold else (),
             )
 
         normalized = text.lower()
@@ -135,7 +136,7 @@ class PromptInjectionDetector:
 
         score = round(_sigmoid(logit), 4)
         return InjectionResult(
-            is_injection=score >= self.threshold,
+            is_injection=score >= effective_threshold,
             score=score,
             backend="calibrated-intent-scorer",
             reasons=tuple(reasons),

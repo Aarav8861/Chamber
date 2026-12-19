@@ -311,22 +311,37 @@ class WebDemoHandler(BaseHTTPRequestHandler):
         elif case == "sql_rewrite_pii":
             req_body = {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "query_db", "arguments": {"sql": "SELECT * FROM orders WHERE 1=1"}}}
             stopped_at = "n-pin"
-            explanation = "sqlglot rewrote the query to wrap (1 = 1), inject orders.tenant_id = 'acme', and clamp LIMIT 100 — and Python redacted the leaked AWS key to [REDACTED_AWS_KEY]."
+            explanation = "sqlglot rewrote the query using your live tenant config (tenant_column, allowed_tables, sql_max_limit) — and Python applied live PII redaction (enable_pii_redaction)."
         elif case == "hitl_pause":
             req_headers["Authorization"] = f"Bearer {admin_tok}"
             req_body = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
             stopped_at = "n-hitl"
             explanation = "HITL Gate paused high-risk 'delete_user' with 202 Accepted and saved a SHA-256 payload-pinned ticket in PostgreSQL."
         elif case == "loop_429":
+            max_calls = 4
+            window_sec = 60
+            try:
+                cfg = httpx.get(f"{CHAMBER_URL}/v1/admin/config/acme", headers={"Authorization": f"Bearer {admin_tok}"}, timeout=1.5).json()
+                if int(cfg.get("budget_max_calls", 0)) > 0:
+                    max_calls = int(cfg["budget_max_calls"])
+                if int(cfg.get("budget_window_sec", 0)) > 0:
+                    window_sec = int(cfg["budget_window_sec"])
+            except Exception:
+                pass
+            attempts = min(max_calls + 1, 35)
             loop_tok = make_jwt(f"loop-agent-{int(time.time())}", "engineer")
             req_headers["Authorization"] = f"Bearer {loop_tok}"
             req_body = {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "read_weather"}}
             t0 = time.perf_counter()
             last = None
-            for _ in range(5):
+            for _ in range(attempts):
                 last = httpx.post(f"{CHAMBER_URL}/mcp", headers=req_headers, json=req_body)
+                if last.status_code == 429:
+                    break
             elapsed = round((time.perf_counter() - t0) * 1000, 1)
-            self._send_json(200, {"status": last.status_code, "elapsed_ms": elapsed, "stopped_at": "n-redis", "request": req_body, "response": last.json(), "explanation": "Redis Lua atomic sliding-window allowed calls 1-4 and tripped on call #5 with HTTP 429."})
+            retry_after = last.headers.get("Retry-After", "")
+            ra_note = f" (Retry-After: {retry_after}s)" if retry_after else ""
+            self._send_json(200, {"status": last.status_code, "elapsed_ms": elapsed, "stopped_at": "n-redis", "request": req_body, "response": last.json(), "explanation": f"Redis Lua atomic sliding-window enforced live cap {max_calls} calls/{window_sec}s; sent {attempts} calls and got HTTP {last.status_code}{ra_note}."})
             return
         elif case == "rug_pull":
             httpx.post("http://127.0.0.1:9000/toggle-rug-pull")
@@ -373,6 +388,21 @@ def main() -> None:
     try:
         wait_healthy("http://127.0.0.1:8090/healthz")
         wait_healthy("http://127.0.0.1:8080/healthz")
+        # Seed honest default config for 'acme' if no row exists yet so Settings UI matches live enforcement.
+        try:
+            with psycopg.connect(PG_DSN) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO tenant_configs
+                        (tenant_id, budget_max_calls, budget_window_sec, sql_max_limit, tenant_column,
+                         allowed_tables, hitl_tools, enable_pii_redaction, injection_threshold)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (tenant_id) DO NOTHING
+                    """,
+                    ("acme", 4, 60, 50, "tenant_id", "orders,customers", "delete_*,transfer_funds", True, 0.65),
+                )
+        except Exception as exc:
+            print(f"Warning: could not seed acme tenant_configs: {exc}")
         ui_srv = ThreadingHTTPServer(("127.0.0.1", 8095), WebDemoHandler)
         print("CHAMBER Control Plane running at http://127.0.0.1:8095")
         ui_srv.serve_forever()

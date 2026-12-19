@@ -17,14 +17,14 @@ import (
 type MultiRouter struct {
 	store        storage.ControlPlaneStore
 	defaultProxy http.Handler
-	inspector    proxy.ResponseInspector
+	inspector    proxy.ContextResponseInspector
 
 	mu    sync.RWMutex
 	cache map[string]*proxy.Proxy
 }
 
 // NewMultiRouter constructs a dynamic MCP router.
-func NewMultiRouter(store storage.ControlPlaneStore, defaultProxy http.Handler, inspector proxy.ResponseInspector) *MultiRouter {
+func NewMultiRouter(store storage.ControlPlaneStore, defaultProxy http.Handler, inspector proxy.ContextResponseInspector) *MultiRouter {
 	return &MultiRouter{
 		store:        store,
 		defaultProxy: defaultProxy,
@@ -50,7 +50,7 @@ func (mr *MultiRouter) getOrBuildProxy(name, upstreamURL string) (*proxy.Proxy, 
 
 	var opts []proxy.Option
 	if mr.inspector != nil {
-		opts = append(opts, proxy.WithResponseInspector(mr.inspector))
+		opts = append(opts, proxy.WithContextResponseInspector(mr.inspector))
 	}
 	p, err := proxy.New(upstreamURL, opts...)
 	if err != nil {

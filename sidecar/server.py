@@ -91,8 +91,7 @@ def guard_sql(req: SQLGuardRequest) -> SQLGuardResponse:
 
 @app.post("/v1/guard/injection", response_model=InjectionResponse)
 def guard_injection(req: InjectionRequest) -> InjectionResponse:
-    detector.threshold = req.threshold
-    res = detector.predict(req.text)
+    res = detector.predict(req.text, threshold=req.threshold)
     return InjectionResponse(
         is_injection=res.is_injection,
         score=res.score,

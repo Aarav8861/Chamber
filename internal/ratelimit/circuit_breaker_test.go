@@ -2,8 +2,10 @@ package ratelimit_test
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -159,5 +161,54 @@ func TestRedisOutageFailClosedVsFailOpen(t *testing.T) {
 	ratelimit.Middleware(cbOpen, okNext).ServeHTTP(rec2, req2)
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("expected 200 when Redis down and FailOpen=true, got %d", rec2.Code)
+	}
+}
+
+func TestBudgetProviderAndRetryAfterHeader(t *testing.T) {
+	fakeNow := time.Unix(7000, 0)
+	_, cb := setupTestBreaker(t, ratelimit.Config{
+		MaxCalls: 100, // high default; per-tenant override lowers to 2
+		Window:   60 * time.Second,
+		Now:      func() time.Time { return fakeNow },
+	})
+	cb.SetBudgetProvider(func(ctx context.Context, tenantID string) (int, time.Duration) {
+		if tenantID == "tight" {
+			return 2, 30 * time.Second
+		}
+		return 0, 0
+	})
+
+	okNext := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := ratelimit.Middleware(cb, okNext)
+
+	send := func(tenant string) *httptest.ResponseRecorder {
+		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_weather"}}`
+		req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewBufferString(body))
+		req = req.WithContext(auth.WithIdentity(req.Context(), auth.Identity{
+			Subject:  "agent-budget",
+			Role:     "engineer",
+			TenantID: tenant,
+		}))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := send("tight"); rec.Code != http.StatusOK {
+		t.Fatalf("call 1 expected 200, got %d", rec.Code)
+	}
+	if rec := send("tight"); rec.Code != http.StatusOK {
+		t.Fatalf("call 2 expected 200, got %d", rec.Code)
+	}
+	rec3 := send("tight")
+	if rec3.Code != http.StatusTooManyRequests {
+		t.Fatalf("call 3 expected 429 from live BudgetProvider, got %d", rec3.Code)
+	}
+	ra := rec3.Header().Get("Retry-After")
+	secs, err := strconv.Atoi(ra)
+	if err != nil || secs < 1 {
+		t.Fatalf("expected positive integer Retry-After header on 429, got %q (err=%v)", ra, err)
 	}
 }

@@ -3,6 +3,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,6 +30,9 @@ type ResponseBlock struct {
 // ResponseInspector inspects JSON responses from upstream MCP servers before forwarding to the agent.
 type ResponseInspector func(serverKey string, body []byte) *ResponseBlock
 
+// ContextResponseInspector is like ResponseInspector but receives the request context (carrying tenant Identity).
+type ContextResponseInspector func(ctx context.Context, serverKey string, body []byte) *ResponseBlock
+
 // Option configures optional Proxy behavior.
 type Option func(*Proxy)
 
@@ -39,11 +43,19 @@ func WithResponseInspector(fn ResponseInspector) Option {
 	}
 }
 
+// WithContextResponseInspector attaches a context-aware response-inspection hook.
+func WithContextResponseInspector(fn ContextResponseInspector) Option {
+	return func(p *Proxy) {
+		p.ctxInspector = fn
+	}
+}
+
 // Proxy forwards MCP Streamable HTTP / JSON-RPC requests to a validated upstream server.
 type Proxy struct {
-	target    *url.URL
-	rp        *httputil.ReverseProxy
-	inspector ResponseInspector
+	target       *url.URL
+	rp           *httputil.ReverseProxy
+	inspector    ResponseInspector
+	ctxInspector ContextResponseInspector
 }
 
 // New creates a Proxy targeting upstreamURL (for example, "http://localhost:9000").
@@ -98,14 +110,20 @@ func New(upstreamURL string, opts ...Option) (*Proxy, error) {
 				return nil
 			}
 
-			if p.inspector != nil && strings.Contains(ct, "application/json") {
+			if (p.inspector != nil || p.ctxInspector != nil) && strings.Contains(ct, "application/json") {
 				bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxInspectResponseBytes))
 				_ = resp.Body.Close()
 				if err != nil {
 					return err
 				}
 
-				if block := p.inspector(parsed.Host, bodyBytes); block != nil {
+				var block *ResponseBlock
+				if p.ctxInspector != nil && resp.Request != nil {
+					block = p.ctxInspector(resp.Request.Context(), parsed.Host, bodyBytes)
+				} else if p.inspector != nil {
+					block = p.inspector(parsed.Host, bodyBytes)
+				}
+				if block != nil {
 					if block.StatusCode == 0 && len(block.ModifiedBody) > 0 {
 						resp.Body = io.NopCloser(bytes.NewReader(block.ModifiedBody))
 						resp.ContentLength = int64(len(block.ModifiedBody))

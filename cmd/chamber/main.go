@@ -86,9 +86,19 @@ func main() {
 		scClient = sidecar.NewClient(sidecarURL)
 	}
 
-	inspector := func(serverKey string, body []byte) *proxy.ResponseBlock {
+	inspector := func(ctx context.Context, serverKey string, body []byte) *proxy.ResponseBlock {
 		if scClient != nil {
-			if dec := scClient.InspectResponse(context.Background(), body, sidecarFailOpen); dec != nil {
+			var opts []sidecar.ResponseInspectOptions
+			if id, ok := auth.IdentityFromContext(ctx); ok && id.TenantID != "" {
+				if cfg, err := cachedCP.GetTenantConfig(ctx, id.TenantID); err == nil {
+					pii := cfg.EnablePIIRedaction
+					opts = append(opts, sidecar.ResponseInspectOptions{
+						EnablePIIRedaction: &pii,
+						InjectionThreshold: cfg.InjectionThreshold,
+					})
+				}
+			}
+			if dec := scClient.InspectResponse(ctx, body, sidecarFailOpen, opts...); dec != nil {
 				if dec.Blocked {
 					return &proxy.ResponseBlock{
 						StatusCode: dec.StatusCode,
@@ -111,7 +121,7 @@ func main() {
 		return nil
 	}
 
-	defaultProxy, err := proxy.New(upstreamURL, proxy.WithResponseInspector(inspector))
+	defaultProxy, err := proxy.New(upstreamURL, proxy.WithContextResponseInspector(inspector))
 	if err != nil {
 		log.Fatalf("invalid upstream configuration: %v", err)
 	}
@@ -221,8 +231,15 @@ func main() {
 			FailOpen:         strings.EqualFold(envOrDefault("CHAMBER_REDIS_FAIL_OPEN", "false"), "true"),
 		}
 		cb := ratelimit.NewCircuitBreaker(rdb, cbCfg)
+		cb.SetBudgetProvider(func(ctx context.Context, tenantID string) (int, time.Duration) {
+			cfg, err := cachedCP.GetTenantConfig(ctx, tenantID)
+			if err != nil {
+				return 0, 0
+			}
+			return cfg.BudgetMaxCalls, time.Duration(cfg.BudgetWindowSec) * time.Second
+		})
 		pipeline = ratelimit.Middleware(cb, pipeline)
-		log.Printf("Redis circuit breaker enabled at %s (max %d calls/%s)", redisAddr, cbCfg.MaxCalls, cbCfg.Window)
+		log.Printf("Redis circuit breaker enabled at %s (default max %d calls/%s, live per-tenant hot-reload)", redisAddr, cbCfg.MaxCalls, cbCfg.Window)
 	}
 
 	policyPath := envOrDefault("CHAMBER_POLICY_PATH", "policies/chamber.rego")

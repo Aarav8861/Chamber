@@ -109,11 +109,20 @@ end
 return 0
 `)
 
+// BudgetProvider supplies hot-reloaded per-tenant (maxCalls, window) limits.
+type BudgetProvider func(ctx context.Context, tenantID string) (maxCalls int, window time.Duration)
+
 // CircuitBreaker coordinates distributed sliding-window budgets and 3-state circuits via Redis Lua.
 type CircuitBreaker struct {
-	rdb *redis.Client
-	cfg Config
-	now func() time.Time
+	rdb            *redis.Client
+	cfg            Config
+	now            func() time.Time
+	budgetProvider BudgetProvider
+}
+
+// SetBudgetProvider enables live per-tenant rate-limit overrides with zero restarts.
+func (cb *CircuitBreaker) SetBudgetProvider(fn BudgetProvider) {
+	cb.budgetProvider = fn
 }
 
 // NewCircuitBreaker creates a CircuitBreaker backed by rdb.
@@ -156,12 +165,23 @@ func keyNames(scopeKey string) (openKey, trippedKey, probesKey, failKey string) 
 }
 
 // Allow atomically evaluates circuit state (CLOSED/OPEN/HALF-OPEN) and sliding-window budget.
-func (cb *CircuitBreaker) Allow(ctx context.Context, scopeKey string) (Decision, error) {
+func (cb *CircuitBreaker) Allow(ctx context.Context, scopeKey string, overrides ...any) (Decision, error) {
 	opCtx, cancel := context.WithTimeout(ctx, redisOpTimeout)
 	defer cancel()
 
+	maxCalls := cb.cfg.MaxCalls
+	window := cb.cfg.Window
+	if len(overrides) >= 2 {
+		if mc, ok := overrides[0].(int); ok && mc > 0 {
+			maxCalls = mc
+		}
+		if wd, ok := overrides[1].(time.Duration); ok && wd > 0 {
+			window = wd
+		}
+	}
+
 	openKey, trippedKey, probesKey, _ := keyNames(scopeKey)
-	windowSec := int64(math.Max(1, cb.cfg.Window.Seconds()))
+	windowSec := int64(math.Max(1, window.Seconds()))
 	nowSec := cb.now().Unix()
 	currBucket := nowSec / windowSec
 	prevBucket := currBucket - 1
@@ -176,7 +196,7 @@ func (cb *CircuitBreaker) Allow(ctx context.Context, scopeKey string) (Decision,
 		cb.rdb,
 		[]string{openKey, trippedKey, probesKey, currKey, prevKey},
 		cb.cfg.HalfOpenMaxProbes,
-		cb.cfg.MaxCalls,
+		maxCalls,
 		windowSec,
 		fmt.Sprintf("%.6f", prevWeight),
 	).Int64Slice()
@@ -197,7 +217,7 @@ func (cb *CircuitBreaker) Allow(ctx context.Context, scopeKey string) (Decision,
 	case 2:
 		return Decision{Allowed: false, Reason: "circuit breaker HALF-OPEN probe limit reached", Count: count}, nil
 	case 3:
-		return Decision{Allowed: false, Reason: fmt.Sprintf("runaway loop guard: exceeded %d calls per %s (sliding window)", cb.cfg.MaxCalls, cb.cfg.Window), Count: count}, nil
+		return Decision{Allowed: false, Reason: fmt.Sprintf("runaway loop guard: exceeded %d calls per %s (sliding window)", maxCalls, window), Count: count}, nil
 	default:
 		return Decision{Allowed: allowed, Reason: "ok", Count: count}, nil
 	}
@@ -292,7 +312,13 @@ func Middleware(cb *CircuitBreaker, next http.Handler) http.Handler {
 		}
 		scopeKey := fmt.Sprintf("%s:%s:%s", tenant, subject, rpc.Params.Name)
 
-		decision, err := cb.Allow(r.Context(), scopeKey)
+		var maxCallsOverride int
+		var windowOverride time.Duration
+		if cb.budgetProvider != nil {
+			maxCallsOverride, windowOverride = cb.budgetProvider(r.Context(), tenant)
+		}
+
+		decision, err := cb.Allow(r.Context(), scopeKey, maxCallsOverride, windowOverride)
 		if err != nil {
 			if cb.cfg.FailOpen {
 				next.ServeHTTP(w, r)
@@ -303,6 +329,11 @@ func Middleware(cb *CircuitBreaker, next http.Handler) http.Handler {
 		}
 
 		if !decision.Allowed {
+			retryAfterSec := int(cb.cfg.Cooldown.Seconds())
+			if retryAfterSec < 1 {
+				retryAfterSec = 1
+			}
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSec))
 			writeBreakerError(w, http.StatusTooManyRequests, -32029, decision.Reason)
 			return
 		}

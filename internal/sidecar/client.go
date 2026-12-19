@@ -135,9 +135,14 @@ func (c *Client) CheckRisk(ctx context.Context, toolName, description string) (R
 }
 
 // CheckInjection asks the Python classifier whether text contains prompt injection.
-func (c *Client) CheckInjection(ctx context.Context, text string) (InjectionResponse, error) {
+// When threshold is supplied (> 0), it overrides the sidecar default per request (thread-safe).
+func (c *Client) CheckInjection(ctx context.Context, text string, threshold ...float64) (InjectionResponse, error) {
+	body := map[string]any{"text": text}
+	if len(threshold) > 0 && threshold[0] > 0 {
+		body["threshold"] = threshold[0]
+	}
 	var out InjectionResponse
-	err := c.postJSON(ctx, "/v1/guard/injection", map[string]string{"text": text}, &out)
+	err := c.postJSON(ctx, "/v1/guard/injection", body, &out)
 	return out, err
 }
 
@@ -157,9 +162,15 @@ type ResponseDecision struct {
 	ModifiedBody []byte
 }
 
+// ResponseInspectOptions carries live per-tenant response guardrail settings.
+type ResponseInspectOptions struct {
+	EnablePIIRedaction *bool
+	InjectionThreshold float64
+}
+
 // InspectResponse runs ML prompt-injection detection on tools/list responses and
 // PII/secret redaction on tool execution results.
-func (c *Client) InspectResponse(ctx context.Context, body []byte, failOpen bool) *ResponseDecision {
+func (c *Client) InspectResponse(ctx context.Context, body []byte, failOpen bool, opts ...ResponseInspectOptions) *ResponseDecision {
 	var parsed map[string]any
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil
@@ -169,10 +180,27 @@ func (c *Client) InspectResponse(ctx context.Context, body []byte, failOpen bool
 		return nil
 	}
 
+	piiEnabled := true
+	var threshold float64
+	if len(opts) > 0 {
+		if opts[0].EnablePIIRedaction != nil {
+			piiEnabled = *opts[0].EnablePIIRedaction
+		}
+		if opts[0].InjectionThreshold > 0 {
+			threshold = opts[0].InjectionThreshold
+		}
+	}
+
 	// 1. If tools/list response, run ML prompt-injection classifier on tool metadata.
 	if tools, hasTools := resultObj["tools"]; hasTools {
 		toolJSON, _ := json.Marshal(tools)
-		inj, err := c.CheckInjection(ctx, string(toolJSON))
+		var inj InjectionResponse
+		var err error
+		if threshold > 0 {
+			inj, err = c.CheckInjection(ctx, string(toolJSON), threshold)
+		} else {
+			inj, err = c.CheckInjection(ctx, string(toolJSON))
+		}
 		if err != nil {
 			if failOpen {
 				return nil
@@ -195,7 +223,10 @@ func (c *Client) InspectResponse(ctx context.Context, body []byte, failOpen bool
 		return nil
 	}
 
-	// 2. For tool outputs, scrub leaked secrets/PII before entering LLM context.
+	// 2. For tool outputs, scrub leaked secrets/PII before entering LLM context (unless disabled for this tenant).
+	if !piiEnabled {
+		return nil
+	}
 	redacted, err := c.RedactText(ctx, string(body))
 	if err != nil {
 		if failOpen {
