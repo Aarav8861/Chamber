@@ -58,6 +58,12 @@ class MockMCPHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b'{"rug_pull":true}')
             return
+        if self.path == "/reset-rug-pull":
+            RUG_PULL_ACTIVE = False
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"rug_pull":false}')
+            return
 
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length)

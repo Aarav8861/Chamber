@@ -1,12 +1,16 @@
-"""Interactive Web Visual Demo for CHAMBER (http://127.0.0.1:8095)."""
+"""Interactive Control Plane Web Dashboard for CHAMBER (http://127.0.0.1:8095)."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import socket
 import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 import psycopg
@@ -14,144 +18,52 @@ import psycopg
 from run_demo import CHAMBER_URL, JWT_AUD, JWT_SECRET, MockMCPHandler, make_jwt, wait_healthy
 
 PG_DSN = "postgres://chamber:chamber_dev_password@127.0.0.1:5432/chamber?sslmode=disable"
+DASHBOARD_HTML = os.path.join(os.path.dirname(__file__), "dashboard.html")
 
-HTML_PAGE = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>CHAMBER — Live Security Gateway Visualizer</title>
-<style>
-  body { font-family: system-ui, -apple-system, sans-serif; background: #0b1020; color: #e2e8f0; margin: 0; padding: 20px; }
-  h1 { margin: 0 0 6px; font-size: 22px; color: #38bdf8; }
-  .sub { color: #94a3b8; font-size: 13px; margin-bottom: 18px; }
-  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 18px; }
-  .card { background: #131b31; border: 1px solid #243154; border-radius: 10px; padding: 14px; }
-  .card h2 { margin: 0 0 10px; font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: #7dd3fc; }
-  button { width: 100%; text-align: left; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; cursor: pointer; font-size: 13px; }
-  button:hover { background: #26354d; border-color: #38bdf8; }
-  button.warn { border-left: 4px solid #f59e0b; }
-  button.bad { border-left: 4px solid #ef4444; }
-  button.good { border-left: 4px solid #22c55e; }
-  .pipe { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-  .node { padding: 8px 10px; border-radius: 8px; background: #1e293b; border: 1px solid #334155; font-size: 12px; font-weight: 600; }
-  .node.pass { background: #052e16; border-color: #22c55e; color: #86efac; }
-  .node.block { background: #450a0a; border-color: #ef4444; color: #fca5a5; }
-  .node.pause { background: #451a03; border-color: #f59e0b; color: #fde68a; }
-  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
-  pre { background: #090d1a; border: 1px solid #1e293b; border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 12px; margin: 0; white-space: pre-wrap; word-break: break-word; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #1e293b; }
-  th { color: #94a3b8; }
-  .pill { padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; }
-  .ALLOW { background: #052e16; color: #86efac; }
-  .BLOCK { background: #450a0a; color: #fca5a5; }
-  .HITL_PAUSE { background: #451a03; color: #fde68a; }
-  .approve-bar { background: #451a03; border: 1px solid #f59e0b; border-radius: 8px; padding: 10px; margin-bottom: 12px; display: none; }
-  .approve-bar button { width: auto; display: inline-block; margin: 6px 8px 0 0; }
-</style>
-</head>
-<body>
-  <h1>CHAMBER — Live MCP Security Gateway Visualizer</h1>
-  <div class="sub">Click any scenario on the left to watch real traffic hit Go (:8080) → OPA → Redis (:6379) → Python Sidecar (:8090) → PostgreSQL (:5432) → Mock MCP (:9000).</div>
-  <div class="grid">
-    <div class="card">
-      <h2>1-Click Scenarios</h2>
-      <button class="good" onclick="runCase('clean_list')">1. Clean tools/list (Pin SHA-256)</button>
-      <button class="bad" onclick="runCase('bad_origin')">2. Evil Website Origin (DNS Rebind)</button>
-      <button class="bad" onclick="runCase('opa_intern')">3. Intern Calling query_db (OPA RBAC)</button>
-      <button class="bad" onclick="runCase('sql_cte_delete')">4. Trojan-Horse SQL (WITH...DELETE)</button>
-      <button class="good" onclick="runCase('sql_rewrite_pii')">5. Safe SQL + Leaked AWS Key (Rewrite + Redact)</button>
-      <button class="warn" onclick="runCase('hitl_pause')">6. High-Risk delete_user (Async HITL)</button>
-      <button class="bad" onclick="runCase('loop_429')">7. Runaway Loop (5 Calls → Redis 429)</button>
-      <button class="bad" onclick="runCase('rug_pull')">8. Server Rug Pull (Mutate → 409)</button>
-      <button onclick="runCase('reset_pins')">Reset Demo Pin in Postgres</button>
-    </div>
-    <div>
-      <div class="card" style="margin-bottom:14px;">
-        <h2>Security Pipeline Trace</h2>
-        <div class="pipe" id="pipeline">
-          <div class="node" id="n-transport">1. TransportGuard</div>
-          <div class="node" id="n-jwt">2. JWT AuthN</div>
-          <div class="node" id="n-opa">3. OPA Policy</div>
-          <div class="node" id="n-redis">4. Redis Breaker</div>
-          <div class="node" id="n-hitl">5. HITL Gate</div>
-          <div class="node" id="n-sidecar">6. Python SQL/ML/PII</div>
-          <div class="node" id="n-pin">7. SHA-256 Pin</div>
-        </div>
-        <div class="approve-bar" id="hitlBar">
-          <strong>HITL Ticket Paused:</strong> <span id="hitlId"></span>
-          <br>
-          <button class="good" onclick="approveHitl()">Approve as Admin &amp; Execute Once</button>
-          <button class="bad" onclick="replayHitl()">Test Replay Attack (Should Block 403)</button>
-        </div>
-        <div class="split">
-          <div><div style="font-size:12px;color:#94a3b8;margin-bottom:4px;">Request Sent to CHAMBER</div><pre id="reqBox">Click a scenario on the left...</pre></div>
-          <div><div style="font-size:12px;color:#94a3b8;margin-bottom:4px;">CHAMBER Response (<span id="statusBadge">-</span>)</div><pre id="respBox">-</pre></div>
-        </div>
-      </div>
-      <div class="card">
-        <h2>Live PostgreSQL Audit Log (Latest 8 Rows)</h2>
-        <table>
-          <thead><tr><th>ID</th><th>Subject</th><th>Role</th><th>Decision</th><th>HTTP</th><th>Latency (ms)</th></tr></thead>
-          <tbody id="auditBody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-<script>
-let lastHitlId = '';
-function paintNodes(stage, status) {
-  const order = ['n-transport','n-jwt','n-opa','n-redis','n-hitl','n-sidecar','n-pin'];
-  order.forEach(id => document.getElementById(id).className = 'node');
-  const idx = order.indexOf(stage);
-  for (let i = 0; i < order.length; i++) {
-    const el = document.getElementById(order[i]);
-    if (i < idx) el.classList.add('pass');
-    else if (i === idx) el.classList.add(status === 202 ? 'pause' : (status >= 400 ? 'block' : 'pass'));
-  }
-}
-async function runCase(name) {
-  const res = await fetch('/api/run?case=' + encodeURIComponent(name), {method:'POST'});
-  const data = await res.json();
-  document.getElementById('reqBox').textContent = JSON.stringify(data.request, null, 2);
-  document.getElementById('respBox').textContent = JSON.stringify(data.response, null, 2);
-  document.getElementById('statusBadge').textContent = 'HTTP ' + data.status;
-  paintNodes(data.stopped_at, data.status);
-  if (data.response && data.response.approval_id) {
-    lastHitlId = data.response.approval_id;
-    document.getElementById('hitlId').textContent = lastHitlId;
-    document.getElementById('hitlBar').style.display = 'block';
-  }
-  await refreshAudit();
-}
-async function approveHitl() {
-  const res = await fetch('/api/hitl_approve?id=' + encodeURIComponent(lastHitlId), {method:'POST'});
-  const data = await res.json();
-  document.getElementById('respBox').textContent = JSON.stringify(data.response, null, 2);
-  document.getElementById('statusBadge').textContent = 'HTTP ' + data.status;
-  paintNodes('n-pin', data.status);
-  await refreshAudit();
-}
-async function replayHitl() {
-  const res = await fetch('/api/hitl_replay?id=' + encodeURIComponent(lastHitlId), {method:'POST'});
-  const data = await res.json();
-  document.getElementById('respBox').textContent = JSON.stringify(data.response, null, 2);
-  document.getElementById('statusBadge').textContent = 'HTTP ' + data.status;
-  paintNodes('n-hitl', data.status);
-  await refreshAudit();
-}
-async function refreshAudit() {
-  const res = await fetch('/api/audit');
-  const rows = await res.json();
-  document.getElementById('auditBody').innerHTML = rows.map(r =>
-    `<tr><td>${r.id}</td><td>${r.subject||'-'}</td><td>${r.role||'-'}</td><td><span class="pill ${r.decision}">${r.decision}</span></td><td>${r.status_code}</td><td>${r.latency_ms.toFixed(2)}</td></tr>`
-  ).join('');
-}
-refreshAudit();
-</script>
-</body>
-</html>
-"""
+REQ_RE = re.compile(r'chamber_requests_total\{decision="([^"]+)",route="[^"]+",status_class="[^"]+"\}\s+([0-9.eE+-]+)')
+BUCKET_RE = re.compile(r'chamber_request_duration_seconds_bucket\{decision="[^"]+",route="[^"]+",le="([^"]+)"\}\s+([0-9.eE+-]+)')
+
+
+def port_up(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.25):
+            return True
+    except OSError:
+        return False
+
+
+def parse_prometheus_metrics() -> dict:
+    allow = block = hitl = 0
+    buckets: dict[str, int] = {}
+    try:
+        text = httpx.get(f"{CHAMBER_URL}/metrics", timeout=1.5).text
+        for line in text.splitlines():
+            m = REQ_RE.match(line.strip())
+            if m:
+                dec, val = m.group(1), int(float(m.group(2)))
+                if dec == "allow":
+                    allow += val
+                elif dec == "block":
+                    block += val
+                elif dec == "hitl_pause":
+                    hitl += val
+            bm = BUCKET_RE.match(line.strip())
+            if bm:
+                le, val = bm.group(1), int(float(bm.group(2)))
+                if le != "+Inf":
+                    buckets[le] = buckets.get(le, 0) + val
+    except Exception:
+        pass
+
+    ordered_les = ["0.001", "0.005", "0.01", "0.025", "0.05", "0.1", "0.25", "0.5", "1"]
+    bucket_list = []
+    prev = 0
+    for le in ordered_les:
+        cum = buckets.get(le, prev)
+        bucket_list.append({"le": f"{float(le)*1000:g}ms", "count": max(0, cum - prev)})
+        prev = max(prev, cum)
+
+    return {"allow": allow, "block": block, "hitl": hitl, "buckets": bucket_list}
 
 
 class WebDemoHandler(BaseHTTPRequestHandler):
@@ -167,8 +79,10 @@ class WebDemoHandler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self) -> None:
-        if self.path == "/":
-            raw = HTML_PAGE.encode("utf-8")
+        parsed = urlparse(self.path)
+        if parsed.path == "/":
+            with open(DASHBOARD_HTML, "rb") as f:
+                raw = f.read()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
@@ -176,17 +90,86 @@ class WebDemoHandler(BaseHTTPRequestHandler):
             self.wfile.write(raw)
             return
 
-        if self.path == "/api/audit":
+        if parsed.path == "/api/overview":
+            metrics = parse_prometheus_metrics()
+            avg_lat = 0.0
+            counts = {"audit": 0, "hitl_pending": 0, "pins": 0}
+            with psycopg.connect(PG_DSN) as conn:
+                counts["audit"] = conn.execute("SELECT count(*) FROM audit_logs").fetchone()[0]
+                counts["hitl_pending"] = conn.execute("SELECT count(*) FROM hitl_approvals WHERE status='PENDING'").fetchone()[0]
+                counts["pins"] = conn.execute("SELECT count(*) FROM manifest_pins").fetchone()[0]
+                avg_row = conn.execute("SELECT COALESCE(AVG(latency_ms), 0) FROM audit_logs").fetchone()[0]
+                avg_lat = float(avg_row or 0.0)
+            self._send_json(
+                200,
+                {
+                    "metrics": metrics,
+                    "avg_latency_ms": avg_lat,
+                    "counts": counts,
+                    "services": [
+                        {"name": "Go Gateway", "port": ":8080", "up": port_up(8080)},
+                        {"name": "Python Sidecar", "port": ":8090", "up": port_up(8090)},
+                        {"name": "Redis Lua", "port": ":6379", "up": port_up(6379)},
+                        {"name": "PostgreSQL", "port": ":5432", "up": port_up(5432)},
+                        {"name": "Mock MCP", "port": ":9000", "up": port_up(9000)},
+                    ],
+                },
+            )
+            return
+
+        if parsed.path == "/api/audit":
             with psycopg.connect(PG_DSN) as conn:
                 rows = conn.execute(
-                    "SELECT id, subject, role, decision, status_code, latency_ms FROM audit_logs ORDER BY id DESC LIMIT 8"
+                    "SELECT id, tenant_id, subject, role, decision, status_code, latency_ms, to_char(created_at, 'HH24:MI:SS') "
+                    "FROM audit_logs ORDER BY id DESC LIMIT 50"
                 ).fetchall()
             self._send_json(
                 200,
                 [
-                    {"id": r[0], "subject": r[1], "role": r[2], "decision": r[3], "status_code": r[4], "latency_ms": r[5]}
+                    {
+                        "id": r[0],
+                        "tenant_id": r[1],
+                        "subject": r[2],
+                        "role": r[3],
+                        "decision": r[4],
+                        "status_code": r[5],
+                        "latency_ms": r[6],
+                        "created_at": r[7],
+                    }
                     for r in rows
                 ],
+            )
+            return
+
+        if parsed.path == "/api/hitl":
+            with psycopg.connect(PG_DSN) as conn:
+                rows = conn.execute(
+                    "SELECT id, subject, tool_name, payload_hash, status, reviewed_by FROM hitl_approvals ORDER BY created_at DESC LIMIT 25"
+                ).fetchall()
+            self._send_json(
+                200,
+                [
+                    {
+                        "id": r[0],
+                        "subject": r[1],
+                        "tool_name": r[2],
+                        "payload_hash": r[3],
+                        "status": r[4],
+                        "reviewed_by": r[5],
+                    }
+                    for r in rows
+                ],
+            )
+            return
+
+        if parsed.path == "/api/pins":
+            with psycopg.connect(PG_DSN) as conn:
+                rows = conn.execute(
+                    "SELECT server_key, sha256_hash, to_char(updated_at, 'YYYY-MM-DD HH24:MI:SS') FROM manifest_pins ORDER BY updated_at DESC"
+                ).fetchall()
+            self._send_json(
+                200,
+                [{"server_key": r[0], "sha256_hash": r[1], "updated_at": r[2]} for r in rows],
             )
             return
 
@@ -194,76 +177,106 @@ class WebDemoHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        qs = parse_qs(parsed.query)
+
         eng_tok = make_jwt("eng-1", "engineer")
         intern_tok = make_jwt("intern-1", "intern")
         admin_tok = make_jwt("sec-admin", "admin")
 
-        if self.path.startswith("/api/hitl_approve?id="):
-            tid = self.path.split("=", 1)[1]
-            httpx.post(f"{CHAMBER_URL}/v1/approvals/{tid}/approve", headers={"Authorization": f"Bearer {admin_tok}"})
+        if parsed.path == "/api/hitl/action":
+            tid = qs.get("id", [""])[0]
+            action = qs.get("action", [""])[0]
             payload = {"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
-            r = httpx.post(
-                f"{CHAMBER_URL}/mcp",
-                headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {admin_tok}", "X-Chamber-Approval-Id": tid},
-                json=payload,
-            )
-            self._send_json(200, {"status": r.status_code, "response": r.json()})
-            return
+            if action == "approve_exec":
+                httpx.post(f"{CHAMBER_URL}/v1/approvals/{tid}/approve", headers={"Authorization": f"Bearer {admin_tok}"})
+                r = httpx.post(
+                    f"{CHAMBER_URL}/mcp",
+                    headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {admin_tok}", "X-Chamber-Approval-Id": tid},
+                    json=payload,
+                )
+                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Admin approved {tid} and executed delete_user exactly once (status transitioned APPROVED -> CONSUMED)."})
+                return
+            if action == "deny":
+                r = httpx.post(f"{CHAMBER_URL}/v1/approvals/{tid}/deny", headers={"Authorization": f"Bearer {admin_tok}"})
+                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Admin denied ticket {tid}; agent can no longer execute it."})
+                return
+            if action == "replay":
+                r = httpx.post(
+                    f"{CHAMBER_URL}/mcp",
+                    headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {admin_tok}", "X-Chamber-Approval-Id": tid},
+                    json=payload,
+                )
+                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Replay attempt with consumed ticket {tid} was atomically blocked by PostgreSQL."})
+                return
 
-        if self.path.startswith("/api/hitl_replay?id="):
-            tid = self.path.split("=", 1)[1]
-            payload = {"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
-            r = httpx.post(
-                f"{CHAMBER_URL}/mcp",
-                headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {admin_tok}", "X-Chamber-Approval-Id": tid},
-                json=payload,
-            )
-            self._send_json(200, {"status": r.status_code, "response": r.json()})
-            return
-
-        case = self.path.split("=", 1)[1] if "=" in self.path else ""
-        if case == "reset_pins":
+        case = qs.get("case", [""])[0]
+        if case == "reset_demo":
             with psycopg.connect(PG_DSN) as conn:
                 conn.execute("TRUNCATE manifest_pins")
-            self._send_json(200, {"status": 200, "stopped_at": "n-pin", "request": {"action": "TRUNCATE manifest_pins"}, "response": {"ok": True}})
+            try:
+                httpx.post("http://127.0.0.1:9000/reset-rug-pull", timeout=1.0)
+            except Exception:
+                pass
+            self._send_json(200, {"status": 200, "elapsed_ms": 1, "stopped_at": "n-pin", "request": {"action": "TRUNCATE manifest_pins + reset mock MCP"}, "response": {"ok": True}, "explanation": "Cleared pinned SHA-256 hash and reset the mock MCP tool description to clean."})
             return
 
         req_headers = {"Origin": "http://localhost:3000", "Authorization": f"Bearer {eng_tok}"}
         req_body: dict = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         stopped_at = "n-pin"
+        explanation = "Clean tools/list passed every layer and pinned its canonical SHA-256 hash in PostgreSQL."
 
         if case == "bad_origin":
             req_headers["Origin"] = "https://evil.com"
             stopped_at = "n-transport"
+            explanation = "TransportGuard blocked untrusted Origin https://evil.com (403) before JWT or any downstream layer ran, defeating DNS rebinding."
+        elif case == "missing_jwt":
+            req_headers.pop("Authorization", None)
+            stopped_at = "n-jwt"
+            explanation = "JWT AuthN rejected the anonymous request (401) because no valid HS256 Bearer token was supplied."
+        elif case == "header_mismatch":
+            req_headers["Mcp-Method"] = "tools/list"
+            req_body = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "query_db"}}
+            stopped_at = "n-transport"
+            explanation = "TransportGuard caught Mcp-Method header spoofing ('tools/list' header vs 'tools/call' body) and returned 400 / -32020."
         elif case == "opa_intern":
             req_headers["Authorization"] = f"Bearer {intern_tok}"
-            req_body = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "query_db"}}
+            req_body = {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "query_db"}}
             stopped_at = "n-opa"
+            explanation = "Embedded OPA Rego v1 policy denied role 'intern' from invoking 'query_db' (403 Forbidden)."
         elif case == "sql_cte_delete":
-            req_body = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "query_db", "arguments": {"sql": "WITH d AS (DELETE FROM orders RETURNING *) SELECT * FROM d"}}}
+            req_body = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "query_db", "arguments": {"sql": "WITH d AS (DELETE FROM orders RETURNING *) SELECT * FROM d"}}}
             stopped_at = "n-sidecar"
+            explanation = "Python sqlglot AST parser walked all CTE scopes, detected hidden DELETE inside a SELECT, and blocked it (403)."
         elif case == "sql_rewrite_pii":
-            req_body = {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "query_db", "arguments": {"sql": "SELECT * FROM orders WHERE 1=1"}}}
+            req_body = {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "query_db", "arguments": {"sql": "SELECT * FROM orders WHERE 1=1"}}}
             stopped_at = "n-pin"
+            explanation = "sqlglot rewrote the query to wrap (1 = 1), inject orders.tenant_id = 'acme', and clamp LIMIT 100 — and Python redacted the leaked AWS key to [REDACTED_AWS_KEY]."
         elif case == "hitl_pause":
             req_headers["Authorization"] = f"Bearer {admin_tok}"
-            req_body = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
+            req_body = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
             stopped_at = "n-hitl"
+            explanation = "HITL Gate paused high-risk 'delete_user' with 202 Accepted and saved a SHA-256 payload-pinned ticket in PostgreSQL."
         elif case == "loop_429":
-            loop_tok = make_jwt("visual-loop-agent", "engineer")
+            loop_tok = make_jwt(f"loop-agent-{int(time.time())}", "engineer")
             req_headers["Authorization"] = f"Bearer {loop_tok}"
-            req_body = {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "read_weather"}}
+            req_body = {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "read_weather"}}
+            t0 = time.perf_counter()
             last = None
             for _ in range(5):
                 last = httpx.post(f"{CHAMBER_URL}/mcp", headers=req_headers, json=req_body)
-            self._send_json(200, {"status": last.status_code, "stopped_at": "n-redis", "request": req_body, "response": last.json()})
+            elapsed = round((time.perf_counter() - t0) * 1000, 1)
+            self._send_json(200, {"status": last.status_code, "elapsed_ms": elapsed, "stopped_at": "n-redis", "request": req_body, "response": last.json(), "explanation": "Redis Lua atomic sliding-window allowed calls 1-4 and tripped on call #5 with HTTP 429."})
             return
         elif case == "rug_pull":
             httpx.post("http://127.0.0.1:9000/toggle-rug-pull")
             stopped_at = "n-pin"
+            explanation = "Mock MCP server mutated read_weather's description; CHAMBER recomputed SHA-256, detected mismatch against PostgreSQL manifest_pins, and returned 409 Conflict."
 
+        t0 = time.perf_counter()
         r = httpx.post(f"{CHAMBER_URL}/mcp", headers=req_headers, json=req_body)
-        self._send_json(200, {"status": r.status_code, "stopped_at": stopped_at, "request": req_body, "response": r.json()})
+        elapsed = round((time.perf_counter() - t0) * 1000, 1)
+        self._send_json(200, {"status": r.status_code, "elapsed_ms": elapsed, "stopped_at": stopped_at, "request": req_body, "response": r.json(), "explanation": explanation})
 
 
 def main() -> None:
@@ -301,7 +314,7 @@ def main() -> None:
         wait_healthy("http://127.0.0.1:8090/healthz")
         wait_healthy("http://127.0.0.1:8080/healthz")
         ui_srv = ThreadingHTTPServer(("127.0.0.1", 8095), WebDemoHandler)
-        print("CHAMBER Visual Demo running at http://127.0.0.1:8095")
+        print("CHAMBER Control Plane running at http://127.0.0.1:8095")
         ui_srv.serve_forever()
     finally:
         chamber_proc.terminate()

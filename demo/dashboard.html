@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CHAMBER — Control Plane &amp; MCP Security Console</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --sidebar: #0b1120;
+    --card: #0f172a;
+    --card-2: #131e36;
+    --border: #1e2c4a;
+    --text: #e2e8f0;
+    --muted: #8ca0c2;
+    --sky: #38bdf8;
+    --emerald: #10b981;
+    --emerald-bg: rgba(16,185,129,.12);
+    --crimson: #f43f5e;
+    --crimson-bg: rgba(244,63,94,.13);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245,158,11,.13);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
+
+  /* Sidebar */
+  .sidebar { width: 228px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 18px 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+  .brand-badge { width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg,#0284c7,#10b981); display: grid; place-items: center; font-weight: 900; font-size: 14px; color: #fff; box-shadow: 0 0 18px rgba(56,189,248,.25); }
+  .brand h1 { margin: 0; font-size: 15px; letter-spacing: .08em; }
+  .brand span { font-size: 10px; color: var(--muted); display: block; }
+  .nav-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; background: transparent; border: 1px solid transparent; color: var(--muted); padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; margin-bottom: 4px; text-align: left; }
+  .nav-btn:hover { background: rgba(56,189,248,.07); color: var(--text); }
+  .nav-btn.active { background: rgba(56,189,248,.13); border-color: rgba(56,189,248,.32); color: #f8fafc; }
+  .nav-count { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 99px; background: #1e293b; color: var(--sky); }
+  .sidebar-footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; font-size: 11px; color: var(--muted); }
+  .svc-row { display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .dot.up { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+  .dot.down { background: var(--crimson); }
+
+  /* Main */
+  .main { flex: 1; padding: 20px 24px; overflow-x: hidden; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; flex-wrap: wrap; }
+  .topbar h2 { margin: 0; font-size: 19px; font-weight: 700; }
+  .topbar .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .top-actions { display: flex; gap: 8px; align-items: center; }
+  .btn-sm { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 7px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; font-weight: 500; }
+  .btn-sm:hover { border-color: var(--sky); }
+  .btn-sm.danger:hover { border-color: var(--crimson); color: var(--crimson); }
+
+  /* KPI Strip */
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .kpi-val { font-family: var(--mono); font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* Layout */
+  .tab { display: none; }
+  .tab.active { display: block; }
+  .overview-grid { display: grid; grid-template-columns: 310px 1fr; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #7dd3fc; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; }
+
+  /* Scenario Buttons */
+  .sc-btn { width: 100%; background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-bottom: 7px; cursor: pointer; text-align: left; color: var(--text); transition: .12s; }
+  .sc-btn:hover { border-color: var(--sky); transform: translateX(2px); }
+  .sc-btn.allow { border-left: 3px solid var(--emerald); }
+  .sc-btn.block { border-left: 3px solid var(--crimson); }
+  .sc-btn.pause { border-left: 3px solid var(--amber); }
+  .sc-head { font-size: 12.5px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .sc-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .sc-tag { font-family: var(--mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #cbd5e1; }
+
+  /* Pipeline Trace */
+  .pipe-wrap { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-bottom: 14px; }
+  .pnode { background: #0b1222; border: 1px solid var(--border); border-radius: 8px; padding: 8px 6px; text-align: center; transition: .2s; }
+  .pnode .pnum { font-family: var(--mono); font-size: 9px; color: var(--muted); }
+  .pnode .pname { font-size: 11px; font-weight: 600; margin-top: 2px; }
+  .pnode .pstate { font-family: var(--mono); font-size: 9px; margin-top: 4px; color: var(--muted); }
+  .pnode.pass { background: var(--emerald-bg); border-color: var(--emerald); }
+  .pnode.pass .pstate { color: var(--emerald); }
+  .pnode.block { background: var(--crimson-bg); border-color: var(--crimson); box-shadow: 0 0 12px rgba(244,63,94,.22); }
+  .pnode.block .pstate { color: var(--crimson); }
+  .pnode.pause { background: var(--amber-bg); border-color: var(--amber); box-shadow: 0 0 12px rgba(245,158,11,.22); }
+  .pnode.pause .pstate { color: var(--amber); }
+
+  .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .box-label { font-size: 11px; color: var(--muted); margin-bottom: 5px; display: flex; justify-content: space-between; align-items: center; }
+  pre { margin: 0; background: #060911; border: 1px solid #18233c; border-radius: 8px; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+
+  .callout { background: var(--amber-bg); border: 1px solid var(--amber); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 12.5px; display: none; }
+  .callout-btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .action-btn { border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .action-btn.approve { background: var(--emerald); color: #022c22; }
+  .action-btn.deny { background: var(--crimson); color: #fff; }
+  .action-btn.replay { background: #334155; color: #f8fafc; }
+
+  /* Tables */
+  .filter-bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+  .filter-bar input { background: #060911; border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 7px; font-size: 12px; min-width: 220px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #172238; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  td.mono { font-family: var(--mono); font-size: 11.5px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-family: var(--mono); font-size: 10.5px; font-weight: 700; }
+  .ALLOW, .APPROVED, .CONSUMED, .up { background: var(--emerald-bg); color: #6ee7b7; }
+  .BLOCK, .DENIED { background: var(--crimson-bg); color: #fda4af; }
+  .HITL_PAUSE, .PENDING { background: var(--amber-bg); color: #fcd34d; }
+
+  /* Charts */
+  .charts-grid { display: grid; grid-template-columns: 1fr 1.6fr; gap: 16px; }
+  .legend-row { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; border-bottom: 1px solid #162036; }
+
+  @media (max-width: 1100px) {
+    .overview-grid, .charts-grid, .diff-grid { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, 1fr); }
+    .pipe-wrap { grid-template-columns: repeat(4, 1fr); }
+  }
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-badge">CH</div>
+      <div>
+        <h1>CHAMBER</h1>
+        <span>MCP Security Control Plane</span>
+      </div>
+    </div>
+    <button class="nav-btn active" onclick="showTab('overview', this)">Overview &amp; Lab</button>
+    <button class="nav-btn" onclick="showTab('audit', this)">Audit Trail <span class="nav-count" id="nav-audit-cnt">0</span></button>
+    <button class="nav-btn" onclick="showTab('hitl', this)">HITL Queue <span class="nav-count" id="nav-hitl-cnt">0</span></button>
+    <button class="nav-btn" onclick="showTab('pins', this)">Manifest Pins <span class="nav-count" id="nav-pin-cnt">0</span></button>
+    <button class="nav-btn" onclick="showTab('metrics', this)">Metrics &amp; Latency</button>
+
+    <div class="sidebar-footer">
+      <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px;padding:0 6px;">LIVE SERVICES</div>
+      <div id="svc-list"></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h2 id="page-title">Overview &amp; Interactive Attack Lab</h2>
+        <div class="sub">Real-time enforcement across Go (:8080) → OPA → Redis (:6379) → Python Sidecar (:8090) → PostgreSQL (:5432)</div>
+      </div>
+      <div class="top-actions">
+        <button class="btn-sm" onclick="refreshAll()">Refresh Data</button>
+        <button class="btn-sm danger" onclick="runCase('reset_demo')">Reset Pin &amp; Rug Pull</button>
+      </div>
+    </div>
+
+    <!-- KPI Strip -->
+    <section class="kpis">
+      <div class="kpi"><div class="kpi-label">Total Requests</div><div class="kpi-val" id="kpi-total">0</div><div class="kpi-sub">Prometheus /metrics</div></div>
+      <div class="kpi"><div class="kpi-label">Allowed</div><div class="kpi-val" style="color:var(--emerald);" id="kpi-allow">0</div><div class="kpi-sub">2xx forwarded</div></div>
+      <div class="kpi"><div class="kpi-label">Blocked Threats</div><div class="kpi-val" style="color:var(--crimson);" id="kpi-block">0</div><div class="kpi-sub">4xx / 429 / 409</div></div>
+      <div class="kpi"><div class="kpi-label">HITL Paused</div><div class="kpi-val" style="color:var(--amber);" id="kpi-hitl">0</div><div class="kpi-sub">202 pending review</div></div>
+      <div class="kpi"><div class="kpi-label">Avg Audit Latency</div><div class="kpi-val" style="color:var(--sky);" id="kpi-lat">0ms</div><div class="kpi-sub">Gateway overhead</div></div>
+    </section>
+
+    <!-- TAB 1: OVERVIEW & LAB -->
+    <section class="tab active" id="tab-overview">
+      <div class="overview-grid">
+        <div class="card">
+          <div class="card-title">Interactive Attack Lab</div>
+          <button class="sc-btn allow" onclick="runCase('clean_list')">
+            <div class="sc-head">1. Clean tools/list <span class="sc-tag">200</span></div>
+            <div class="sc-desc">Fetches tool menu &amp; pins SHA-256 in Postgres</div>
+          </button>
+          <button class="sc-btn block" onclick="runCase('bad_origin')">
+            <div class="sc-head">2. Evil Website Origin <span class="sc-tag">403</span></div>
+            <div class="sc-desc">DNS rebinding attack from evil.com</div>
+          </button>
+          <button class="sc-btn block" onclick="runCase('missing_jwt')">
+            <div class="sc-head">3. Missing Bearer JWT <span class="sc-tag">401</span></div>
+            <div class="sc-desc">Unauthenticated request rejected</div>
+          </button>
+          <button class="sc-btn block" onclick="runCase('header_mismatch')">
+            <div class="sc-head">4. Header-Body Mismatch <span class="sc-tag">400</span></div>
+            <div class="sc-desc">Spoofed Mcp-Method vs real JSON body</div>
+          </button>
+          <button class="sc-btn block" onclick="runCase('opa_intern')">
+            <div class="sc-head">5. Intern Calling query_db <span class="sc-tag">403</span></div>
+            <div class="sc-desc">Blocked by embedded OPA Rego v1</div>
+          </button>
+          <button class="sc-btn block" onclick="runCase('sql_cte_delete')">
+            <div class="sc-head">6. Trojan-Horse SQL CTE <span class="sc-tag">403</span></div>
+            <div class="sc-desc">WITH d AS (DELETE FROM orders...) blocked</div>
+          </button>
+          <button class="sc-btn allow" onclick="runCase('sql_rewrite_pii')">
+            <div class="sc-head">7. Safe SQL + AWS Key Leak <span class="sc-tag">200</span></div>
+            <div class="sc-desc">sqlglot tenant rewrite + [REDACTED_AWS_KEY]</div>
+          </button>
+          <button class="sc-btn pause" onclick="runCase('hitl_pause')">
+            <div class="sc-head">8. High-Risk delete_user <span class="sc-tag">202</span></div>
+            <div class="sc-desc">Pauses for admin approval (15m TTL)</div>
+          </button>
+          <button class="sc-btn block" onclick="runCase('loop_429')">
+            <div class="sc-head">9. Runaway Agent Loop <span class="sc-tag">429</span></div>
+            <div class="sc-desc">5 rapid calls trip Redis Lua window (cap=4)</div>
+          </button>
+          <button class="sc-btn block" onclick="runCase('rug_pull')">
+            <div class="sc-head">10. Server Rug Pull <span class="sc-tag">409</span></div>
+            <div class="sc-desc">Mutates tools/list vs pinned SHA-256</div>
+          </button>
+        </div>
+
+        <div>
+          <div class="card" style="margin-bottom:14px;">
+            <div class="card-title">
+              <span>Live Pipeline Execution Trace (Exact Middleware Order)</span>
+              <span class="sc-tag" id="trace-meta">Waiting for scenario</span>
+            </div>
+            <div class="pipe-wrap">
+              <div class="pnode" id="n-transport"><div class="pnum">01</div><div class="pname">TransportGuard</div><div class="pstate">IDLE</div></div>
+              <div class="pnode" id="n-jwt"><div class="pnum">02</div><div class="pname">JWT AuthN</div><div class="pstate">IDLE</div></div>
+              <div class="pnode" id="n-audit"><div class="pnum">03</div><div class="pname">AuditLogger</div><div class="pstate">IDLE</div></div>
+              <div class="pnode" id="n-opa"><div class="pnum">04</div><div class="pname">OPA Rego</div><div class="pstate">IDLE</div></div>
+              <div class="pnode" id="n-redis"><div class="pnum">05</div><div class="pname">Redis Breaker</div><div class="pstate">IDLE</div></div>
+              <div class="pnode" id="n-hitl"><div class="pnum">06</div><div class="pname">HITL Gate</div><div class="pstate">IDLE</div></div>
+              <div class="pnode" id="n-sidecar"><div class="pnum">07</div><div class="pname">Python AI/AST</div><div class="pstate">IDLE</div></div>
+              <div class="pnode" id="n-pin"><div class="pnum">08</div><div class="pname">Proxy &amp; Pin</div><div class="pstate">IDLE</div></div>
+            </div>
+
+            <div class="callout" id="hitlBar">
+              <div><strong>Async HITL Pause Triggered:</strong> Ticket <code id="hitlId" style="font-family:var(--mono);"></code> is waiting in PostgreSQL (<code>PENDING</code>, 15m TTL).</div>
+              <div class="callout-btns">
+                <button class="action-btn approve" onclick="hitlAction(lastHitlId, 'approve_exec')">Approve as Admin &amp; Execute Once</button>
+                <button class="action-btn replay" onclick="hitlAction(lastHitlId, 'replay')">Test Replay Attack (403)</button>
+                <button class="action-btn deny" onclick="hitlAction(lastHitlId, 'deny')">Deny Ticket</button>
+              </div>
+            </div>
+
+            <div class="diff-grid">
+              <div>
+                <div class="box-label"><span>Incoming MCP Request</span><span id="req-summary" class="mono">-</span></div>
+                <pre id="reqBox">Select any scenario on the left to inspect live wire traffic.</pre>
+              </div>
+              <div>
+                <div class="box-label"><span>CHAMBER Response</span><span id="statusBadge" class="pill">-</span></div>
+                <pre id="respBox">-</pre>
+              </div>
+            </div>
+            <div id="explainBox" style="font-size:12.5px;color:#cbd5e1;background:#0a1120;border:1px solid var(--border);border-radius:8px;padding:9px 12px;">
+              <strong>What happened:</strong> Click a scenario on the left to see a plain-English explanation of which layer caught, rewrote, or allowed the request.
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Recent Audit Events (PostgreSQL)</div>
+            <table>
+              <thead><tr><th>ID</th><th>Subject</th><th>Role</th><th>Decision</th><th>HTTP</th><th>Latency (ms)</th></tr></thead>
+              <tbody id="recentAuditBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: AUDIT TRAIL -->
+    <section class="tab" id="tab-audit">
+      <div class="card">
+        <div class="card-title">Immutable Audit Log (PostgreSQL <code>audit_logs</code>)</div>
+        <div class="filter-bar">
+          <input id="auditSearch" placeholder="Filter by subject, role, or status..." oninput="renderAuditFull()">
+          <button class="btn-sm" onclick="setAuditFilter('ALL')">All</button>
+          <button class="btn-sm" onclick="setAuditFilter('ALLOW')">Allow</button>
+          <button class="btn-sm" onclick="setAuditFilter('BLOCK')">Block</button>
+          <button class="btn-sm" onclick="setAuditFilter('HITL_PAUSE')">HITL Pause</button>
+        </div>
+        <table>
+          <thead><tr><th>ID</th><th>Tenant</th><th>Subject</th><th>Role</th><th>Decision</th><th>HTTP</th><th>Latency (ms)</th><th>Timestamp</th></tr></thead>
+          <tbody id="fullAuditBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: HITL QUEUE -->
+    <section class="tab" id="tab-hitl">
+      <div class="card">
+        <div class="card-title">Human-in-the-Loop Approval Queue (PostgreSQL <code>hitl_approvals</code>)</div>
+        <table>
+          <thead><tr><th>Ticket ID</th><th>Subject</th><th>Tool</th><th>Payload Hash</th><th>Status</th><th>Reviewed By</th><th>Actions</th></tr></thead>
+          <tbody id="hitlBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: MANIFEST PINS -->
+    <section class="tab" id="tab-pins">
+      <div class="card">
+        <div class="card-title">
+          <span>Cryptographic Manifest Pins (PostgreSQL <code>manifest_pins</code>)</span>
+          <button class="btn-sm danger" onclick="runCase('reset_demo')">Reset Pin &amp; Rug Pull</button>
+        </div>
+        <table>
+          <thead><tr><th>Upstream Server Key</th><th>SHA-256 Pin Hash</th><th>Updated At</th></tr></thead>
+          <tbody id="pinsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 5: METRICS -->
+    <section class="tab" id="tab-metrics">
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-title">Decision Distribution (Prometheus)</div>
+          <div style="display:flex;align-items:center;gap:20px;justify-content:center;padding:8px 0;">
+            <svg width="160" height="160" viewBox="0 0 160 160" id="donutSvg"></svg>
+            <div style="min-width:150px;" id="donutLegend"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Latency Histogram Buckets (<code>chamber_request_duration_seconds</code>)</span></div>
+          <svg width="100%" height="190" viewBox="0 0 520 190" id="histSvg"></svg>
+        </div>
+      </div>
+    </section>
+  </main>
+
+<script>
+const ORDER = ['n-transport','n-jwt','n-audit','n-opa','n-redis','n-hitl','n-sidecar','n-pin'];
+let lastHitlId = '';
+let allAuditRows = [];
+let auditFilter = 'ALL';
+
+function showTab(id, btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  btn.classList.add('active');
+  const titles = {
+    overview: 'Overview & Interactive Attack Lab',
+    audit: 'Immutable Audit Trail',
+    hitl: 'Human-in-the-Loop Approval Queue',
+    pins: 'Cryptographic Manifest Pins',
+    metrics: 'Live Prometheus Metrics & Latency'
+  };
+  document.getElementById('page-title').textContent = titles[id];
+  refreshAll();
+}
+
+function paintPipeline(stoppedAt, status) {
+  const idx = ORDER.indexOf(stoppedAt);
+  ORDER.forEach((id, i) => {
+    const el = document.getElementById(id);
+    el.className = 'pnode';
+    const st = el.querySelector('.pstate');
+    if (i < idx) { el.classList.add('pass'); st.textContent = 'PASS'; }
+    else if (i === idx) {
+      if (status === 202) { el.classList.add('pause'); st.textContent = 'PAUSE 202'; }
+      else if (status >= 400) { el.classList.add('block'); st.textContent = 'BLOCK ' + status; }
+      else { el.classList.add('pass'); st.textContent = 'ALLOW ' + status; }
+    } else { st.textContent = 'SKIPPED'; }
+  });
+}
+
+async function runCase(name) {
+  const res = await fetch('/api/run?case=' + encodeURIComponent(name), {method:'POST'});
+  const data = await res.json();
+  document.getElementById('reqBox').textContent = JSON.stringify(data.request, null, 2);
+  document.getElementById('respBox').textContent = JSON.stringify(data.response, null, 2);
+  const badge = document.getElementById('statusBadge');
+  badge.textContent = 'HTTP ' + data.status;
+  badge.className = 'pill ' + (data.status === 202 ? 'HITL_PAUSE' : (data.status >= 400 ? 'BLOCK' : 'ALLOW'));
+  document.getElementById('req-summary').textContent = (data.request && data.request.method) || name;
+  document.getElementById('trace-meta').textContent = `${data.elapsed_ms} ms`;
+  document.getElementById('explainBox').innerHTML = '<strong>What happened:</strong> ' + (data.explanation || '');
+  paintPipeline(data.stopped_at, data.status);
+
+  if (data.response && data.response.approval_id) {
+    lastHitlId = data.response.approval_id;
+    document.getElementById('hitlId').textContent = lastHitlId;
+    document.getElementById('hitlBar').style.display = 'block';
+  }
+  await refreshAll();
+}
+
+async function hitlAction(id, action) {
+  const res = await fetch(`/api/hitl/action?id=${encodeURIComponent(id)}&action=${encodeURIComponent(action)}`, {method:'POST'});
+  const data = await res.json();
+  document.getElementById('respBox').textContent = JSON.stringify(data.response, null, 2);
+  const badge = document.getElementById('statusBadge');
+  badge.textContent = 'HTTP ' + data.status;
+  badge.className = 'pill ' + (data.status >= 400 ? 'BLOCK' : 'ALLOW');
+  document.getElementById('explainBox').innerHTML = '<strong>HITL Action:</strong> ' + data.explanation;
+  paintPipeline(action === 'replay' || action === 'deny' ? 'n-hitl' : 'n-pin', data.status);
+  await refreshAll();
+}
+
+function setAuditFilter(f) { auditFilter = f; renderAuditFull(); }
+
+function renderAuditFull() {
+  const q = (document.getElementById('auditSearch').value || '').toLowerCase();
+  const filtered = allAuditRows.filter(r => {
+    if (auditFilter !== 'ALL' && r.decision !== auditFilter) return false;
+    if (!q) return true;
+    return `${r.subject} ${r.role} ${r.status_code} ${r.decision}`.toLowerCase().includes(q);
+  });
+  document.getElementById('fullAuditBody').innerHTML = filtered.map(r =>
+    `<tr><td class="mono">${r.id}</td><td class="mono">${r.tenant_id||'-'}</td><td class="mono">${r.subject||'-'}</td><td>${r.role||'-'}</td><td><span class="pill ${r.decision}">${r.decision}</span></td><td class="mono">${r.status_code}</td><td class="mono">${r.latency_ms.toFixed(2)}</td><td class="mono" style="color:var(--muted);">${r.created_at}</td></tr>`
+  ).join('');
+}
+
+function renderCharts(m) {
+  const total = Math.max(1, m.allow + m.block + m.hitl);
+  const parts = [
+    {label: 'Allow', val: m.allow, color: '#10b981'},
+    {label: 'Block', val: m.block, color: '#f43f5e'},
+    {label: 'HITL Pause', val: m.hitl, color: '#f59e0b'},
+  ];
+  const r = 56, cx = 80, cy = 80, circ = 2 * Math.PI * r;
+  let offset = 0;
+  let circles = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#1e293b" stroke-width="20"/>`;
+  parts.forEach(p => {
+    const len = (p.val / total) * circ;
+    circles += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${p.color}" stroke-width="20" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"/>`;
+    offset += len;
+  });
+  circles += `<text x="80" y="85" text-anchor="middle" fill="#f8fafc" font-size="22" font-family="monospace" font-weight="700">${m.allow + m.block + m.hitl}</text>`;
+  document.getElementById('donutSvg').innerHTML = circles;
+  document.getElementById('donutLegend').innerHTML = parts.map(p =>
+    `<div class="legend-row"><span><span class="dot" style="background:${p.color};"></span>${p.label}</span><strong class="mono">${p.val}</strong></div>`
+  ).join('');
+
+  const buckets = m.buckets || [];
+  const maxB = Math.max(1, ...buckets.map(b => b.count));
+  const bw = 42, gap = 12, startX = 28;
+  let bars = '';
+  buckets.forEach((b, i) => {
+    const h = Math.max(4, (b.count / maxB) * 120);
+    const x = startX + i * (bw + gap);
+    const y = 148 - h;
+    bars += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="#38bdf8" opacity="0.88"/>`;
+    bars += `<text x="${x + bw/2}" y="${y - 5}" text-anchor="middle" fill="#cbd5e1" font-size="10" font-family="monospace">${b.count}</text>`;
+    bars += `<text x="${x + bw/2}" y="168" text-anchor="middle" fill="#8ca0c2" font-size="9.5" font-family="monospace">${b.le}</text>`;
+  });
+  document.getElementById('histSvg').innerHTML = bars;
+}
+
+async function refreshAll() {
+  const [ov, audit, hitl, pins] = await Promise.all([
+    fetch('/api/overview').then(r => r.json()),
+    fetch('/api/audit').then(r => r.json()),
+    fetch('/api/hitl').then(r => r.json()),
+    fetch('/api/pins').then(r => r.json()),
+  ]);
+
+  document.getElementById('kpi-total').textContent = ov.metrics.allow + ov.metrics.block + ov.metrics.hitl;
+  document.getElementById('kpi-allow').textContent = ov.metrics.allow;
+  document.getElementById('kpi-block').textContent = ov.metrics.block;
+  document.getElementById('kpi-hitl').textContent = ov.metrics.hitl;
+  document.getElementById('kpi-lat').textContent = ov.avg_latency_ms.toFixed(1) + 'ms';
+
+  document.getElementById('nav-audit-cnt').textContent = ov.counts.audit;
+  document.getElementById('nav-hitl-cnt').textContent = ov.counts.hitl_pending;
+  document.getElementById('nav-pin-cnt').textContent = ov.counts.pins;
+
+  document.getElementById('svc-list').innerHTML = ov.services.map(s =>
+    `<div class="svc-row"><span><span class="dot ${s.up?'up':'down'}"></span>${s.name}</span><span class="mono">${s.port}</span></div>`
+  ).join('');
+
+  allAuditRows = audit;
+  document.getElementById('recentAuditBody').innerHTML = audit.slice(0, 6).map(r =>
+    `<tr><td class="mono">${r.id}</td><td class="mono">${r.subject||'-'}</td><td>${r.role||'-'}</td><td><span class="pill ${r.decision}">${r.decision}</span></td><td class="mono">${r.status_code}</td><td class="mono">${r.latency_ms.toFixed(2)}</td></tr>`
+  ).join('');
+  renderAuditFull();
+
+  document.getElementById('hitlBody').innerHTML = hitl.map(t =>
+    `<tr><td class="mono">${t.id}</td><td class="mono">${t.subject}</td><td class="mono">${t.tool_name}</td><td class="mono">${t.payload_hash.slice(0,12)}…</td><td><span class="pill ${t.status}">${t.status}</span></td><td>${t.reviewed_by||'-'}</td><td>${
+      t.status === 'PENDING'
+        ? `<button class="action-btn approve" onclick="hitlAction('${t.id}','approve_exec')">Approve</button> <button class="action-btn deny" onclick="hitlAction('${t.id}','deny')">Deny</button>`
+        : (t.status === 'CONSUMED' ? `<button class="action-btn replay" onclick="hitlAction('${t.id}','replay')">Replay</button>` : '-')
+    }</td></tr>`
+  ).join('');
+
+  document.getElementById('pinsBody').innerHTML = pins.map(p =>
+    `<tr><td class="mono">${p.server_key}</td><td class="mono" style="color:#7dd3fc;">${p.sha256_hash}</td><td class="mono" style="color:var(--muted);">${p.updated_at}</td></tr>`
+  ).join('');
+
+  renderCharts(ov.metrics);
+}
+
+refreshAll();
+</script>
+</body>
+</html>
