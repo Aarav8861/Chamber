@@ -17,6 +17,7 @@ class SQLGuardRequest(BaseModel):
     sql: str
     tenant_id: str
     tenant_column: str = "tenant_id"
+    allowed_tables: list[str] = Field(default_factory=list)
     max_limit: int = Field(default=100, ge=1, le=1000)
 
 
@@ -29,6 +30,7 @@ class SQLGuardResponse(BaseModel):
 
 class InjectionRequest(BaseModel):
     text: str
+    threshold: float = Field(default=0.65, ge=0.0, le=1.0)
 
 
 class InjectionResponse(BaseModel):
@@ -60,6 +62,7 @@ def guard_sql(req: SQLGuardRequest) -> SQLGuardResponse:
             req.sql,
             req.tenant_id,
             tenant_column=req.tenant_column,
+            allowed_tables=req.allowed_tables or None,
             max_limit=req.max_limit,
         )
         return SQLGuardResponse(
@@ -74,6 +77,7 @@ def guard_sql(req: SQLGuardRequest) -> SQLGuardResponse:
 
 @app.post("/v1/guard/injection", response_model=InjectionResponse)
 def guard_injection(req: InjectionRequest) -> InjectionResponse:
+    detector.threshold = req.threshold
     res = detector.predict(req.text)
     return InjectionResponse(
         is_injection=res.is_injection,

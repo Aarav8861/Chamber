@@ -93,7 +93,7 @@ func (v *Verifier) Verify(tokenString string) (Identity, error) {
 
 // Middleware enforces Bearer JWT authentication, injects Identity into r.Context(),
 // and strips the Authorization header to prevent downstream token passthrough.
-func Middleware(verifier *Verifier, next http.Handler) http.Handler {
+func Middleware(verifier TokenVerifier, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
 		if !strings.HasPrefix(authHeader, "Bearer ") {

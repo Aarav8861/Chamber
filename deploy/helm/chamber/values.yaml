@@ -1,0 +1,27 @@
+replicaCount: 2
+
+image:
+  gateway:
+    repository: ghcr.io/aarav8861/chamber
+    tag: "2.0.0"
+  sidecar:
+    repository: ghcr.io/aarav8861/chamber-sidecar
+    tag: "2.0.0"
+
+service:
+  type: ClusterIP
+  port: 8080
+
+config:
+  allowedOrigins: "https://app.example.com"
+  jwtAudience: "https://mcp.example.com"
+  jwksUrl: ""
+  jwtIssuer: ""
+  hitlTools: "delete_*,drop_*,transfer_funds"
+  enableOnnx: "false"
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70

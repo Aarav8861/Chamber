@@ -24,6 +24,7 @@ def inspect_and_rewrite_sql(
     tenant_id: str,
     *,
     tenant_column: str = "tenant_id",
+    allowed_tables: list[str] | None = None,
     max_limit: int = 100,
     dialect: str = "postgres",
 ) -> SQLGuardResult:
@@ -67,6 +68,19 @@ def inspect_and_rewrite_sql(
         raise SQLPolicyViolation(
             f"nested {type(node).__name__} operation is not allowed inside SELECT"
         )
+
+    # Enforce optional per-tenant table allowlist across all scopes (CTEs, subqueries, JOINs).
+    if allowed_tables:
+        allow_set = {t.strip().lower() for t in allowed_tables if t and t.strip()}
+        if allow_set:
+            # Exclude CTE alias names from the physical table allowlist check.
+            cte_names = {cte.alias_or_name.lower() for cte in stmt.find_all(exp.CTE) if cte.alias_or_name}
+            for tbl in stmt.find_all(exp.Table):
+                tname = tbl.name.lower()
+                if tname and tname not in cte_names and tname not in allow_set:
+                    raise SQLPolicyViolation(
+                        f"table {tname!r} is not in allowed_tables allowlist"
+                    )
 
     root_scope = build_scope(stmt)
     if root_scope is None:

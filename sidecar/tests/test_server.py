@@ -22,6 +22,30 @@ def test_sql_endpoint_rewrites_and_blocks():
     assert bad.status_code == 200
     assert bad.json()["allowed"] is False
 
+    # Per-tenant table allowlist enforcement.
+    blocked_tbl = client.post(
+        "/v1/guard/sql",
+        json={"sql": "SELECT id FROM secrets", "tenant_id": "acme", "allowed_tables": ["orders", "customers"]},
+    )
+    assert blocked_tbl.status_code == 200
+    assert blocked_tbl.json()["allowed"] is False
+    assert "allowed_tables" in blocked_tbl.json()["reason"]
+
+    allowed_tbl = client.post(
+        "/v1/guard/sql",
+        json={
+            "sql": "SELECT id FROM orders",
+            "tenant_id": "acme",
+            "tenant_column": "org_id",
+            "allowed_tables": ["orders"],
+            "max_limit": 25,
+        },
+    )
+    assert allowed_tbl.status_code == 200
+    assert allowed_tbl.json()["allowed"] is True
+    assert "orders.org_id = 'acme'" in allowed_tbl.json()["safe_sql"]
+    assert "LIMIT 25" in allowed_tbl.json()["safe_sql"]
+
 
 def test_injection_detector_catches_paraphrased_attack_and_allows_benign():
     benign = client.post(

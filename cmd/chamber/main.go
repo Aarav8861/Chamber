@@ -13,12 +13,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Aarav8861/Chamber/internal/admin"
 	"github.com/Aarav8861/Chamber/internal/auth"
 	"github.com/Aarav8861/Chamber/internal/hitl"
 	"github.com/Aarav8861/Chamber/internal/metrics"
 	"github.com/Aarav8861/Chamber/internal/policy"
 	"github.com/Aarav8861/Chamber/internal/proxy"
 	"github.com/Aarav8861/Chamber/internal/ratelimit"
+	"github.com/Aarav8861/Chamber/internal/router"
 	"github.com/Aarav8861/Chamber/internal/security"
 	"github.com/Aarav8861/Chamber/internal/sidecar"
 	"github.com/Aarav8861/Chamber/internal/storage"
@@ -51,7 +53,9 @@ func main() {
 
 	var pinStore security.PinStore = security.NewInMemoryPinStore()
 	var hitlStore hitl.Store = hitl.NewInMemoryStore()
+	var cpStore storage.ControlPlaneStore = storage.NewInMemoryControlPlaneStore()
 	var auditLogger *storage.AuditLogger
+	var pgPool *pgxpool.Pool
 
 	if pgDSN := os.Getenv("CHAMBER_POSTGRES_DSN"); pgDSN != "" {
 		pool, err := pgxpool.New(rootCtx, pgDSN)
@@ -62,10 +66,15 @@ func main() {
 		if err := storage.Migrate(rootCtx, pool); err != nil {
 			log.Fatalf("migrate postgres schema: %v", err)
 		}
+		if err := storage.MigrateV2(rootCtx, pool); err != nil {
+			log.Fatalf("migrate postgres v2 schema: %v", err)
+		}
+		pgPool = pool
 		pinStore = storage.NewPostgresPinStore(pool)
 		hitlStore = storage.NewPostgresHITLStore(pool)
+		cpStore = storage.NewPostgresControlPlaneStore(pool)
 		auditLogger = storage.NewAuditLogger(rootCtx, pool)
-		log.Println("PostgreSQL persistence enabled (manifest_pins, audit_logs, hitl_approvals)")
+		log.Println("PostgreSQL persistence enabled (pins, audit_logs, hitl_approvals, mcp_servers, tenant_configs)")
 	}
 
 	manifestGuard := security.NewManifestGuard(pinStore)
@@ -76,7 +85,7 @@ func main() {
 		scClient = sidecar.NewClient(sidecarURL)
 	}
 
-	mcpProxy, err := proxy.New(upstreamURL, proxy.WithResponseInspector(func(serverKey string, body []byte) *proxy.ResponseBlock {
+	inspector := func(serverKey string, body []byte) *proxy.ResponseBlock {
 		if scClient != nil {
 			if dec := scClient.InspectResponse(context.Background(), body, sidecarFailOpen); dec != nil {
 				if dec.Blocked {
@@ -99,10 +108,14 @@ func main() {
 			}
 		}
 		return nil
-	}))
+	}
+
+	defaultProxy, err := proxy.New(upstreamURL, proxy.WithResponseInspector(inspector))
 	if err != nil {
 		log.Fatalf("invalid upstream configuration: %v", err)
 	}
+
+	multiRouter := router.NewMultiRouter(cpStore, defaultProxy, inspector)
 
 	mux := http.NewServeMux()
 	promMetrics := metrics.NewRecorder()
@@ -113,35 +126,51 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"status":  "ok",
 			"service": "chamber",
+			"version": "2.0.0",
 		})
 	})
 
-	var pipeline http.Handler = mcpProxy
+	var pipeline http.Handler = multiRouter
 
 	if scClient != nil {
 		pipeline = sidecar.SQLMiddleware(scClient, sidecarFailOpen, pipeline)
 		log.Printf("Python guardrail sidecar enabled (SQL AST + ML injection + PII redaction)")
 	}
 
-	var jwtVerifier *auth.Verifier
-	if jwtSecret := os.Getenv("CHAMBER_JWT_SECRET"); jwtSecret != "" {
-		jwtAudience := os.Getenv("CHAMBER_JWT_AUDIENCE")
-		var err error
-		jwtVerifier, err = auth.NewVerifier(jwtSecret, jwtAudience)
+	// Auth: prefer OAuth 2.1 JWKS (RS256/ES256) when CHAMBER_JWKS_URL is set, else HS256 JWT.
+	var tokenVerifier auth.TokenVerifier
+	if jwksURL := os.Getenv("CHAMBER_JWKS_URL"); jwksURL != "" {
+		v, err := auth.NewJWKSVerifier(jwksURL, os.Getenv("CHAMBER_JWT_ISSUER"), os.Getenv("CHAMBER_JWT_AUDIENCE"))
+		if err != nil {
+			log.Fatalf("invalid JWKS config: %v", err)
+		}
+		tokenVerifier = v
+		log.Printf("OAuth 2.1 JWKS verifier enabled (%s)", jwksURL)
+	} else if jwtSecret := os.Getenv("CHAMBER_JWT_SECRET"); jwtSecret != "" {
+		v, err := auth.NewVerifier(jwtSecret, os.Getenv("CHAMBER_JWT_AUDIENCE"))
 		if err != nil {
 			log.Fatalf("invalid JWT config: %v", err)
 		}
+		tokenVerifier = v
 	} else {
-		log.Println("WARNING: CHAMBER_JWT_SECRET not set; running without JWT enforcement (dev mode only)")
+		log.Println("WARNING: neither CHAMBER_JWKS_URL nor CHAMBER_JWT_SECRET set; dev mode only")
 	}
 
-	hitlPatterns := strings.Split(envOrDefault("CHAMBER_HITL_TOOLS", "delete_*,drop_*,transfer_funds"), ",")
-	hitlGate := hitl.NewGate(hitlStore, hitlPatterns, jwtVerifier != nil)
 	var routeWrap func(http.Handler) http.Handler
-	if jwtVerifier != nil {
+	if tokenVerifier != nil {
 		routeWrap = func(h http.Handler) http.Handler {
-			return auth.Middleware(jwtVerifier, h)
+			return auth.Middleware(tokenVerifier, h)
 		}
+	}
+
+	adminSrv := admin.NewServer(cpStore, multiRouter, pgPool, tokenVerifier != nil)
+	adminSrv.RegisterRoutes(mux, routeWrap)
+
+	hitlPatterns := strings.Split(envOrDefault("CHAMBER_HITL_TOOLS", "delete_*,drop_*,transfer_funds"), ",")
+	hitlGate := hitl.NewGate(hitlStore, hitlPatterns, tokenVerifier != nil)
+	if wh := os.Getenv("CHAMBER_HITL_WEBHOOK_URL"); wh != "" {
+		hitlGate.SetWebhookURL(wh)
+		log.Println("HITL webhook alerts enabled")
 	}
 	hitlGate.RegisterRoutes(mux, routeWrap)
 	pipeline = hitlGate.Middleware(pipeline)
@@ -173,8 +202,8 @@ func main() {
 		pipeline = storage.AuditMiddleware(auditLogger, pipeline)
 	}
 
-	if jwtVerifier != nil {
-		pipeline = auth.Middleware(jwtVerifier, pipeline)
+	if tokenVerifier != nil {
+		pipeline = auth.Middleware(tokenVerifier, pipeline)
 	}
 
 	allowedOrigins := strings.Split(envOrDefault("CHAMBER_ALLOWED_ORIGINS", "http://localhost:3000"), ",")
@@ -185,7 +214,7 @@ func main() {
 		RequireOrigin:  requireOrigin,
 	})
 
-	// All other routes pass through metrics + CHAMBER's MCP security + proxy pipeline.
+	// /mcp and /mcp/{server} pass through metrics + CHAMBER's full security pipeline.
 	mux.Handle("/", promMetrics.Middleware("/mcp", guardedProxy))
 
 	srv := &http.Server{
@@ -193,15 +222,13 @@ func main() {
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       120 * time.Second,
-		// Keep WriteTimeout unset so long-lived MCP SSE streams are not terminated mid-flight.
 	}
 
-	// Listen for Ctrl+C / SIGTERM so active MCP calls finish cleanly before exit.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	go func() {
-		log.Printf("CHAMBER listening on %s -> upstream %s", listenAddr, upstreamURL)
+		log.Printf("CHAMBER v2.0 listening on %s -> default upstream %s", listenAddr, upstreamURL)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server exited: %v", err)
 		}

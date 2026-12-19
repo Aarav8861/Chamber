@@ -137,6 +137,7 @@
     <button class="nav-btn" onclick="showTab('hitl', this)">HITL Queue <span class="nav-count" id="nav-hitl-cnt">0</span></button>
     <button class="nav-btn" onclick="showTab('pins', this)">Manifest Pins <span class="nav-count" id="nav-pin-cnt">0</span></button>
     <button class="nav-btn" onclick="showTab('metrics', this)">Metrics &amp; Latency</button>
+    <button class="nav-btn" onclick="showTab('settings', this)">Settings &amp; Servers</button>
 
     <div class="sidebar-footer">
       <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px;padding:0 6px;">LIVE SERVICES</div>
@@ -274,6 +275,8 @@
           <button class="btn-sm" onclick="setAuditFilter('ALLOW')">Allow</button>
           <button class="btn-sm" onclick="setAuditFilter('BLOCK')">Block</button>
           <button class="btn-sm" onclick="setAuditFilter('HITL_PAUSE')">HITL Pause</button>
+          <a class="btn-sm" href="/api/audit/export?format=csv" style="text-decoration:none;">Export CSV</a>
+          <a class="btn-sm" href="/api/audit/export?format=json" target="_blank" style="text-decoration:none;">Export JSON</a>
         </div>
         <table>
           <thead><tr><th>ID</th><th>Tenant</th><th>Subject</th><th>Role</th><th>Decision</th><th>HTTP</th><th>Latency (ms)</th><th>Timestamp</th></tr></thead>
@@ -323,6 +326,38 @@
         </div>
       </div>
     </section>
+
+    <!-- TAB 6: SETTINGS & SERVERS (v2.0) -->
+    <section class="tab" id="tab-settings">
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-title">Live Per-Tenant Policy &amp; Guardrail Config (<code>acme</code>)</div>
+          <div style="display:grid;gap:8px;font-size:12px;">
+            <label>Rate Limit (Max Calls / Window sec)<div style="display:flex;gap:8px;margin-top:3px;"><input id="cfgBudget" type="number" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"><input id="cfgWindow" type="number" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></div></label>
+            <label>HITL High-Risk Tool Patterns<input id="cfgHitl" style="width:100%;margin-top:3px;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></label>
+            <label>SQL Max LIMIT &amp; Tenant Column<div style="display:flex;gap:8px;margin-top:3px;"><input id="cfgSqlLimit" type="number" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"><input id="cfgTenantCol" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></div></label>
+            <label>Allowed SQL Tables (comma-separated, blank = all)<input id="cfgTables" placeholder="orders,customers" style="width:100%;margin-top:3px;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></label>
+            <label>Injection Classifier Threshold (0.0 – 1.0)<input id="cfgInj" type="number" step="0.05" min="0" max="1" style="width:100%;margin-top:3px;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></label>
+            <label style="display:flex;align-items:center;gap:8px;"><input id="cfgPii" type="checkbox"> Enable PII &amp; Secret Redaction</label>
+            <button class="action-btn approve" onclick="saveConfig()" style="margin-top:4px;">Save Live Config (Zero Restart)</button>
+            <div id="cfgMsg" style="font-size:11.5px;color:#6ee7b7;"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Dynamic MCP Upstream Registry (<code>/mcp/{name}</code>)</div>
+          <div style="display:flex;gap:8px;margin-bottom:10px;">
+            <input id="srvName" placeholder="name (e.g. github)" style="width:35%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+            <input id="srvUrl" placeholder="http://127.0.0.1:9000" style="flex:1;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+            <button class="action-btn approve" onclick="addServer()">Add</button>
+          </div>
+          <table>
+            <thead><tr><th>Name</th><th>Route</th><th>Upstream URL</th><th>Action</th></tr></thead>
+            <tbody id="serversBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </main>
 
 <script>
@@ -341,10 +376,60 @@ function showTab(id, btn) {
     audit: 'Immutable Audit Trail',
     hitl: 'Human-in-the-Loop Approval Queue',
     pins: 'Cryptographic Manifest Pins',
-    metrics: 'Live Prometheus Metrics & Latency'
+    metrics: 'Live Prometheus Metrics & Latency',
+    settings: 'Enterprise Settings & Dynamic MCP Servers'
   };
   document.getElementById('page-title').textContent = titles[id];
   refreshAll();
+  if (id === 'settings') loadSettings();
+}
+
+async function loadSettings() {
+  const [cfg, srvs] = await Promise.all([
+    fetch('/api/admin/config').then(r => r.json()),
+    fetch('/api/admin/servers').then(r => r.json()),
+  ]);
+  document.getElementById('cfgBudget').value = cfg.budget_max_calls ?? 20;
+  document.getElementById('cfgWindow').value = cfg.budget_window_sec ?? 60;
+  document.getElementById('cfgHitl').value = cfg.hitl_tools ?? '';
+  document.getElementById('cfgSqlLimit').value = cfg.sql_max_limit ?? 100;
+  document.getElementById('cfgTenantCol').value = cfg.tenant_column ?? 'tenant_id';
+  document.getElementById('cfgTables').value = cfg.allowed_tables ?? '';
+  document.getElementById('cfgInj').value = cfg.injection_threshold ?? 0.65;
+  document.getElementById('cfgPii').checked = cfg.enable_pii_redaction !== false;
+  document.getElementById('serversBody').innerHTML = (srvs || []).map(s =>
+    `<tr><td class="mono">${s.name}</td><td class="mono">/mcp/${s.name}</td><td class="mono">${s.upstream_url}</td><td><button class="action-btn deny" onclick="deleteServer('${s.name}')">Delete</button></td></tr>`
+  ).join('') || '<tr><td colspan="4" style="color:var(--muted);">No dynamic servers registered yet — add one above!</td></tr>';
+}
+
+async function saveConfig() {
+  const payload = {
+    budget_max_calls: Number(document.getElementById('cfgBudget').value),
+    budget_window_sec: Number(document.getElementById('cfgWindow').value),
+    hitl_tools: document.getElementById('cfgHitl').value,
+    sql_max_limit: Number(document.getElementById('cfgSqlLimit').value),
+    tenant_column: document.getElementById('cfgTenantCol').value,
+    allowed_tables: document.getElementById('cfgTables').value,
+    injection_threshold: Number(document.getElementById('cfgInj').value),
+    enable_pii_redaction: document.getElementById('cfgPii').checked,
+  };
+  const r = await fetch('/api/admin/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+  document.getElementById('cfgMsg').textContent = r.ok ? 'Saved to PostgreSQL tenant_configs (live)!' : 'Error saving config';
+}
+
+async function addServer() {
+  const name = document.getElementById('srvName').value.trim();
+  const upstream_url = document.getElementById('srvUrl').value.trim();
+  if (!name || !upstream_url) return;
+  await fetch('/api/admin/servers', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, upstream_url, enabled: true})});
+  document.getElementById('srvName').value = '';
+  document.getElementById('srvUrl').value = '';
+  await loadSettings();
+}
+
+async function deleteServer(name) {
+  await fetch('/api/admin/servers/delete?name=' + encodeURIComponent(name), {method:'POST'});
+  await loadSettings();
 }
 
 function paintPipeline(stoppedAt, status) {
@@ -391,7 +476,11 @@ async function hitlAction(id, action) {
   badge.textContent = 'HTTP ' + data.status;
   badge.className = 'pill ' + (data.status >= 400 ? 'BLOCK' : 'ALLOW');
   document.getElementById('explainBox').innerHTML = '<strong>HITL Action:</strong> ' + data.explanation;
-  paintPipeline(action === 'replay' || action === 'deny' ? 'n-hitl' : 'n-pin', data.status);
+  const stage = data.status === 429 ? 'n-redis' : (action === 'replay' || action === 'deny' ? 'n-hitl' : 'n-pin');
+  paintPipeline(stage, data.status);
+  if (action === 'deny' || (action === 'approve_exec' && data.status === 200)) {
+    document.getElementById('hitlBar').style.display = 'none';
+  }
   await refreshAll();
 }
 

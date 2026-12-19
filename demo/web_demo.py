@@ -173,6 +173,32 @@ class WebDemoHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if parsed.path == "/api/admin/servers":
+            admin_tok = make_jwt("sec-admin", "admin")
+            r = httpx.get(f"{CHAMBER_URL}/v1/admin/servers", headers={"Authorization": f"Bearer {admin_tok}"})
+            self._send_json(r.status_code, r.json())
+            return
+
+        if parsed.path == "/api/admin/config":
+            admin_tok = make_jwt("sec-admin", "admin")
+            r = httpx.get(f"{CHAMBER_URL}/v1/admin/config/acme", headers={"Authorization": f"Bearer {admin_tok}"})
+            self._send_json(r.status_code, r.json())
+            return
+
+        if parsed.path == "/api/audit/export":
+            admin_tok = make_jwt("sec-admin", "admin")
+            fmt = parse_qs(parsed.query).get("format", ["csv"])[0]
+            r = httpx.get(f"{CHAMBER_URL}/v1/admin/audit/export?format={fmt}&limit=200", headers={"Authorization": f"Bearer {admin_tok}"})
+            ctype = "text/csv; charset=utf-8" if fmt == "csv" else "application/json"
+            self.send_response(r.status_code)
+            self.send_header("Content-Type", ctype)
+            if fmt == "csv":
+                self.send_header("Content-Disposition", 'attachment; filename="chamber-audit.csv"')
+            self.send_header("Content-Length", str(len(r.content)))
+            self.end_headers()
+            self.wfile.write(r.content)
+            return
+
         self.send_response(404)
         self.end_headers()
 
@@ -183,6 +209,26 @@ class WebDemoHandler(BaseHTTPRequestHandler):
         eng_tok = make_jwt("eng-1", "engineer")
         intern_tok = make_jwt("intern-1", "intern")
         admin_tok = make_jwt("sec-admin", "admin")
+
+        if parsed.path == "/api/admin/servers":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            r = httpx.post(f"{CHAMBER_URL}/v1/admin/servers", headers={"Authorization": f"Bearer {admin_tok}"}, json=body)
+            self._send_json(r.status_code, r.json())
+            return
+
+        if parsed.path == "/api/admin/servers/delete":
+            name = qs.get("name", [""])[0]
+            r = httpx.delete(f"{CHAMBER_URL}/v1/admin/servers/{name}", headers={"Authorization": f"Bearer {admin_tok}"})
+            self._send_json(r.status_code, r.json())
+            return
+
+        if parsed.path == "/api/admin/config":
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            r = httpx.put(f"{CHAMBER_URL}/v1/admin/config/acme", headers={"Authorization": f"Bearer {admin_tok}"}, json=body)
+            self._send_json(r.status_code, r.json())
+            return
 
         if parsed.path == "/api/hitl/action":
             tid = qs.get("id", [""])[0]

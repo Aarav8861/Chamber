@@ -118,6 +118,8 @@ type Gate struct {
 	store            Store
 	highRiskPatterns []string
 	requireAdmin     bool
+	webhookURL       string
+	webhookClient    *http.Client
 	now              func() time.Time
 }
 
@@ -133,8 +135,40 @@ func NewGate(store Store, highRiskPatterns []string, requireAdmin bool) *Gate {
 		store:            store,
 		highRiskPatterns: cleaned,
 		requireAdmin:     requireAdmin,
+		webhookClient:    &http.Client{Timeout: 3 * time.Second},
 		now:              time.Now,
 	}
+}
+
+// SetWebhookURL enables async Slack/Teams/HTTP webhook notifications on HITL pauses.
+func (g *Gate) SetWebhookURL(rawURL string) {
+	g.webhookURL = strings.TrimSpace(rawURL)
+}
+
+func (g *Gate) notifyWebhook(ticket storage.ApprovalTicket) {
+	if g.webhookURL == "" {
+		return
+	}
+	go func() {
+		payload, _ := json.Marshal(map[string]any{
+			"event":       "chamber.hitl.pending",
+			"approval_id": ticket.ID,
+			"tenant_id":   ticket.TenantID,
+			"subject":     ticket.Subject,
+			"tool_name":   ticket.ToolName,
+			"expires_at":  ticket.ExpiresAt,
+			"text":        fmt.Sprintf("HITL approval required: tenant=%s user=%s tool=%s id=%s", ticket.TenantID, ticket.Subject, ticket.ToolName, ticket.ID),
+		})
+		req, err := http.NewRequest(http.MethodPost, g.webhookURL, bytes.NewReader(payload))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := g.webhookClient.Do(req)
+		if err == nil && resp != nil {
+			_ = resp.Body.Close()
+		}
+	}()
 }
 
 // SetClock overrides the gate clock for ticket expiration tests.
@@ -224,7 +258,7 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 
 		if approvalID == "" {
 			ticketID := newApprovalID()
-			err := g.store.CreatePending(r.Context(), storage.ApprovalTicket{
+			ticket := storage.ApprovalTicket{
 				ID:          ticketID,
 				TenantID:    tenant,
 				Subject:     subject,
@@ -233,7 +267,8 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 				Status:      storage.StatusPending,
 				Reason:      fmt.Sprintf("high-risk tool %q requires human approval", rpc.Params.Name),
 				ExpiresAt:   g.now().Add(defaultTicketTTL),
-			})
+			}
+			err := g.store.CreatePending(r.Context(), ticket)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{
 					"jsonrpc": "2.0",
@@ -241,6 +276,7 @@ func (g *Gate) Middleware(next http.Handler) http.Handler {
 				})
 				return
 			}
+			g.notifyWebhook(ticket)
 
 			writeJSON(w, http.StatusAccepted, map[string]any{
 				"status":      "pending_approval",
@@ -292,6 +328,16 @@ func (g *Gate) RegisterRoutes(mux *http.ServeMux, wrap func(http.Handler) http.H
 			id, ok := auth.IdentityFromContext(r.Context())
 			if g.requireAdmin && (!ok || id.Role != "admin") {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "admin role required to approve or deny HITL tickets"})
+				return
+			}
+			// Enforce strict tenant isolation: Tenant A's admin cannot approve Tenant B's ticket.
+			existing, err := g.store.Get(r.Context(), r.PathValue("id"))
+			if err != nil {
+				writeJSON(w, http.StatusNotFound, map[string]string{"error": "approval not found"})
+				return
+			}
+			if g.requireAdmin && id.TenantID != "" && existing.TenantID != "" && id.TenantID != existing.TenantID {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-tenant HITL approval denied"})
 				return
 			}
 			reviewer := "admin"

@@ -61,6 +61,15 @@ func TestHITLPauseApproveExecuteAndPreventReplay(t *testing.T) {
 		t.Fatalf("expected 403 Forbidden when non-admin tries to approve, got %d", nonAdminRec.Code)
 	}
 
+	// 3b. Cross-tenant admin (beta-corp admin) trying to approve acme's ticket -> BLOCKED (403)!
+	crossTenantApprove := httptest.NewRequest(http.MethodPost, "/v1/approvals/"+approvalID+"/approve", nil)
+	crossTenantApprove = crossTenantApprove.WithContext(auth.WithIdentity(crossTenantApprove.Context(), auth.Identity{Subject: "other-admin", Role: "admin", TenantID: "beta-corp"}))
+	crossTenantRec := httptest.NewRecorder()
+	mux.ServeHTTP(crossTenantRec, crossTenantApprove)
+	if crossTenantRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for cross-tenant admin approval, got %d", crossTenantRec.Code)
+	}
+
 	// 4. Admin approves via POST /v1/approvals/{id}/approve.
 	approveReq := httptest.NewRequest(http.MethodPost, "/v1/approvals/"+approvalID+"/approve", nil)
 	approveReq = approveReq.WithContext(auth.WithIdentity(approveReq.Context(), auth.Identity{Subject: "sec-admin", Role: "admin", TenantID: "acme"}))
