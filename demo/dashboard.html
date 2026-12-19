@@ -510,6 +510,8 @@ async function runCase(name) {
     lastHitlId = data.response.approval_id;
     document.getElementById('hitlId').textContent = lastHitlId;
     document.getElementById('hitlBar').style.display = 'block';
+  } else {
+    document.getElementById('hitlBar').style.display = 'none';
   }
   await refreshAll();
 }
