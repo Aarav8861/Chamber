@@ -3,7 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CHAMBER — Control Plane &amp; MCP Security Console</title>
+<title>CHAMBER — 3D Control Plane &amp; MCP Security Console</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
 <style>
   :root {
     --bg: #070b14;
@@ -66,7 +74,80 @@
   .tab { display: none; }
   .tab.active { display: block; }
   .overview-grid { display: grid; grid-template-columns: 310px 1fr; gap: 16px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  /* Glassmorphic 3D Stage */
+  .stage3d-wrap {
+    position: relative;
+    height: 290px;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 12px;
+    border: 1px solid rgba(56,189,248,.22);
+    background: radial-gradient(ellipse at 50% 45%, #0c1931 0%, #050811 72%);
+    box-shadow: inset 0 0 40px rgba(2,132,199,.12);
+  }
+  #stage3dCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  #stage3dCanvas:active { cursor: grabbing; }
+  .hud3d-top {
+    position: absolute; top: 10px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none; z-index: 4;
+  }
+  .hud3d-chip {
+    pointer-events: auto;
+    background: rgba(10, 17, 34, 0.68);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,.09);
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: #cbd5e1;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .hud3d-btns { display: flex; gap: 5px; pointer-events: auto; }
+  .hud3d-btn {
+    background: rgba(10, 17, 34, 0.72);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,.1);
+    color: #cbd5e1;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    font-family: var(--mono);
+    cursor: pointer;
+    transition: .15s;
+  }
+  .hud3d-btn:hover, .hud3d-btn.active { border-color: var(--sky); color: #f8fafc; background: rgba(56,189,248,.18); }
+  .hud3d-bottom {
+    position: absolute; bottom: 8px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none; z-index: 4;
+    font-size: 10.5px; font-family: var(--mono); color: #94a3b8;
+  }
+  .hud3d-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); display: inline-block; }
+  .stage3d-fallback {
+    position: absolute; inset: 0; display: none; place-items: center;
+    color: var(--muted); font-size: 12px; font-family: var(--mono); text-align: center; padding: 16px;
+  }
+
+  /* Glass sheen on main cards */
+  .card {
+    background: linear-gradient(180deg, rgba(15,23,42,.92), rgba(11,17,32,.96));
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(148,163,184,.13);
+    border-radius: 10px;
+    padding: 14px 16px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.28);
+  }
+  .kpi {
+    background: linear-gradient(180deg, rgba(15,23,42,.92), rgba(11,17,32,.96));
+    border: 1px solid rgba(148,163,184,.13);
+    border-radius: 10px;
+    padding: 12px 14px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.22);
+  }
   .card-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #7dd3fc; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; }
 
   /* Scenario Buttons */
@@ -221,8 +302,25 @@
         <div>
           <div class="card" style="margin-bottom:14px;">
             <div class="card-title">
-              <span>Live Pipeline Execution Trace (Exact Middleware Order)</span>
+              <span>Interactive 3D Security Pipeline Twin (WebGL)</span>
               <span class="sc-tag" id="trace-meta">Waiting for scenario</span>
+            </div>
+            <div class="stage3d-wrap" id="stage3dWrap">
+              <div class="hud3d-top">
+                <div class="hud3d-chip"><span class="hud3d-dot" id="hud3dDot"></span><span id="hud3dStatus">3D TOPOLOGY · LIVE</span></div>
+                <div class="hud3d-btns">
+                  <button class="hud3d-btn active" onclick="window.chamber3D && window.chamber3D.setView('overview', this)">Overview</button>
+                  <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.setView('side', this)">Side Flow</button>
+                  <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.setView('top', this)">Top Map</button>
+                  <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.toggleOrbit(this)">Auto-Orbit</button>
+                </div>
+              </div>
+              <canvas id="stage3dCanvas"></canvas>
+              <div class="hud3d-bottom">
+                <span>Drag to orbit · Scroll to zoom</span>
+                <span id="hud3dLegend" style="color:#7dd3fc;">● ALLOW &nbsp;<span style="color:#f43f5e;">● BLOCK</span> &nbsp;<span style="color:#f59e0b;">● HITL 202</span></span>
+              </div>
+              <div class="stage3d-fallback" id="stage3dFallback">WebGL unavailable or offline — 2D pipeline trace below remains live.</div>
             </div>
             <div class="pipe-wrap">
               <div class="pnode" id="n-transport"><div class="pnum">01</div><div class="pname">TransportGuard</div><div class="pstate">IDLE</div></div>
@@ -498,6 +596,7 @@ function paintPipeline(stoppedAt, status) {
       else { el.classList.add('pass'); st.textContent = 'ALLOW ' + status; }
     } else { st.textContent = 'SKIPPED'; }
   });
+  if (window.chamber3D) window.chamber3D.triggerPacket(stoppedAt, status);
 }
 
 const DEMO_SEQUENCE = [
@@ -685,6 +784,385 @@ async function refreshAll() {
 }
 
 refreshAll();
+</script>
+
+<script type="module">
+const LABELS = [
+  ['01', 'Transport'], ['02', 'JWT Auth'], ['03', 'AuditLog'], ['04', 'OPA Rego'],
+  ['05', 'Redis CB'],  ['06', 'HITL Gate'], ['07', 'AI / AST'], ['08', 'Pin Proxy']
+];
+const ORDER_3D = ['n-transport','n-jwt','n-audit','n-opa','n-redis','n-hitl','n-sidecar','n-pin'];
+
+async function initChamber3D() {
+  const wrap = document.getElementById('stage3dWrap');
+  const canvas = document.getElementById('stage3dCanvas');
+  if (!wrap || !canvas) return;
+
+  let THREE, OrbitControls;
+  try {
+    THREE = await import('three');
+    ({ OrbitControls } = await import('three/addons/controls/OrbitControls.js'));
+  } catch (e) {
+    document.getElementById('stage3dFallback').style.display = 'grid';
+    return;
+  }
+
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  } catch (e) {
+    document.getElementById('stage3dFallback').style.display = 'grid';
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x060b16, 0.032);
+
+  const camera = new THREE.PerspectiveCamera(38, wrap.clientWidth / wrap.clientHeight, 0.1, 120);
+  camera.position.set(0, 4.8, 13.8);
+
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.06;
+  controls.minDistance = 7;
+  controls.maxDistance = 30;
+  controls.maxPolarAngle = Math.PI * 0.48;
+  controls.target.set(0, 0.4, 0);
+
+  // Lighting
+  scene.add(new THREE.AmbientLight(0x88b4ff, 0.55));
+  const keyLight = new THREE.PointLight(0x38bdf8, 18, 45);
+  keyLight.position.set(0, 8, 9);
+  scene.add(keyLight);
+  const rimL = new THREE.PointLight(0x10b981, 12, 30);
+  rimL.position.set(11, 3, -3);
+  scene.add(rimL);
+  const rimR = new THREE.PointLight(0x6366f1, 10, 30);
+  rimR.position.set(-11, 3, -3);
+  scene.add(rimR);
+
+  // Subtle cyber grid floor
+  const grid = new THREE.GridHelper(34, 34, 0x1d4ed8, 0x0f1f3d);
+  grid.position.y = -1.6;
+  grid.material.transparent = true;
+  grid.material.opacity = 0.48;
+  scene.add(grid);
+
+  // Ambient floating starfield dust
+  const dustCount = 180;
+  const dustPos = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    dustPos[i * 3]     = (Math.random() - 0.5) * 32;
+    dustPos[i * 3 + 1] = Math.random() * 10 - 1;
+    dustPos[i * 3 + 2] = (Math.random() - 0.5) * 18;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.08, transparent: true, opacity: 0.55 });
+  scene.add(new THREE.Points(dustGeo, dustMat));
+
+  // Helper to create crisp floating 3D sprite labels
+  function makeLabel(topText, botText, accent = '#7dd3fc') {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 96;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = 'rgba(7, 13, 27, 0.78)';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(10, 10, 236, 76, 14);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.font = 'bold 20px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(topText, 128, 39);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.fillText(botText, 128, 70);
+    const tex = new THREE.CanvasTexture(c);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(2.35, 0.88, 1);
+    return sp;
+  }
+
+  // Waypoint X positions: Agent (-8.6), 8 pillars (-6.3..+6.3), MCP Server (+8.6)
+  const xs = [-6.3, -4.5, -2.7, -0.9, 0.9, 2.7, 4.5, 6.3];
+  const agentPos = new THREE.Vector3(-8.8, 0.5, 0);
+  const mcpPos = new THREE.Vector3(8.8, 0.5, 0);
+
+  // AI Agent Emitter (left)
+  const agentGeo = new THREE.IcosahedronGeometry(0.85, 1);
+  const agentMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.7 });
+  const agentMesh = new THREE.Mesh(agentGeo, agentMat);
+  agentMesh.position.copy(agentPos);
+  scene.add(agentMesh);
+  const agentRing = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.04, 12, 48), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.6 }));
+  agentRing.position.copy(agentPos);
+  scene.add(agentRing);
+  const agentLbl = makeLabel('CLIENT', 'AI Agent', '#38bdf8');
+  agentLbl.position.set(agentPos.x, 2.25, 0);
+  scene.add(agentLbl);
+
+  // MCP Server Core (right)
+  const mcpGeo = new THREE.OctahedronGeometry(0.88, 0);
+  const mcpMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x047857, emissiveIntensity: 0.75, roughness: 0.22, metalness: 0.75 });
+  const mcpMesh = new THREE.Mesh(mcpGeo, mcpMat);
+  mcpMesh.position.copy(mcpPos);
+  scene.add(mcpMesh);
+  const mcpShield = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.045, 12, 48), new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.65 }));
+  mcpShield.position.copy(mcpPos);
+  scene.add(mcpShield);
+  const mcpLbl = makeLabel('UPSTREAM', 'MCP Server', '#10b981');
+  mcpLbl.position.set(mcpPos.x, 2.25, 0);
+  scene.add(mcpLbl);
+
+  // 8 Security Monolith Pillars
+  const pillars = xs.map((x, i) => {
+    const zCurve = Math.sin((i / 7) * Math.PI) * -0.9; // gentle concave arc for depth
+    const baseMat = new THREE.MeshPhysicalMaterial({
+      color: 0x162646, emissive: 0x0ea5e9, emissiveIntensity: 0.16,
+      roughness: 0.22, metalness: 0.65, transparent: true, opacity: 0.88,
+      clearcoat: 0.8, clearcoatRoughness: 0.2
+    });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.3, 0.92), baseMat);
+    mesh.position.set(x, -0.35, zCurve);
+    scene.add(mesh);
+
+    // Top glowing status ring
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 10, 32), ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, 0.88, zCurve);
+    scene.add(ring);
+
+    // Wireframe edge frame for architectural crispness
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.94, 2.32, 0.94)),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
+    );
+    edges.position.copy(mesh.position);
+    scene.add(edges);
+
+    const lbl = makeLabel(LABELS[i][0], LABELS[i][1], '#7dd3fc');
+    lbl.position.set(x, 1.95 + (i % 2 === 0 ? 0.32 : -0.18), zCurve);
+    scene.add(lbl);
+
+    return { mesh, baseMat, ring, ringMat, edges, pos: new THREE.Vector3(x, 0.5, zCurve), targetEmissive: 0x0ea5e9, targetIntensity: 0.16 };
+  });
+
+  // Curved pipe spline connecting Agent -> 8 pillars -> MCP
+  const waypoints = [agentPos, ...pillars.map(p => p.pos), mcpPos];
+  const fullCurve = new THREE.CatmullRomCurve3(waypoints);
+  const pipeGeo = new THREE.TubeGeometry(fullCurve, 96, 0.045, 8, false);
+  const pipeMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.38 });
+  scene.add(new THREE.Mesh(pipeGeo, pipeMat));
+
+  // Ambient stream of instanced packets cruising smoothly along the spline
+  const ambCount = 24;
+  const ambGeo = new THREE.SphereGeometry(0.11, 10, 10);
+  const ambMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const ambInst = new THREE.InstancedMesh(ambGeo, ambMat, ambCount);
+  scene.add(ambInst);
+  const ambProgress = Array.from({ length: ambCount }, (_, i) => i / ambCount);
+  const dummy = new THREE.Object3D();
+
+  // Active hero packet + expanding shockwave ring + laser barrier
+  const heroMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 16, 16),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  heroMesh.visible = false;
+  scene.add(heroMesh);
+
+  const shockRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.2, 0.36, 36),
+    new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+  );
+  shockRing.rotation.x = Math.PI / 2;
+  scene.add(shockRing);
+
+  const barrierMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.7, 3.1),
+    new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+  );
+  barrierMesh.rotation.y = Math.PI / 2;
+  scene.add(barrierMesh);
+
+  let hero = { active: false, t: 0, maxT: 1, stopIdx: 7, status: 200, arrived: false, arriveAge: 0 };
+  let shockAge = 99;
+  let cameraTarget = null;
+  let autoOrbit = false;
+  let rugPullFlash = 0;
+
+  function setPillarState(i, mode) {
+    const p = pillars[i];
+    if (!p) return;
+    if (mode === 'pass') {
+      p.targetEmissive = 0x10b981; p.targetIntensity = 0.72;
+      p.ringMat.color.setHex(0x10b981); p.edges.material.color.setHex(0x10b981);
+    } else if (mode === 'block') {
+      p.targetEmissive = 0xf43f5e; p.targetIntensity = 1.1;
+      p.ringMat.color.setHex(0xf43f5e); p.edges.material.color.setHex(0xf43f5e);
+    } else if (mode === 'pause') {
+      p.targetEmissive = 0xf59e0b; p.targetIntensity = 0.95;
+      p.ringMat.color.setHex(0xf59e0b); p.edges.material.color.setHex(0xf59e0b);
+    } else {
+      p.targetEmissive = 0x0ea5e9; p.targetIntensity = 0.14;
+      p.ringMat.color.setHex(0x38bdf8); p.edges.material.color.setHex(0x38bdf8);
+    }
+  }
+
+  function triggerPacket(stoppedAt, status) {
+    const stopIdx = Math.max(0, ORDER_3D.indexOf(stoppedAt));
+    pillars.forEach((_, i) => setPillarState(i, 'idle'));
+
+    const maxT = (status >= 200 && status < 300 && status !== 202) ? 1.0 : (stopIdx + 1) / 9;
+    const isBlock = status >= 400;
+    const isPause = status === 202;
+    heroMesh.material.color.setHex(isBlock ? 0xf43f5e : (isPause ? 0xf59e0b : 0x10b981));
+    heroMesh.visible = true;
+    hero = { active: true, t: 0, maxT, stopIdx, status, arrived: false, arriveAge: 0 };
+    shockAge = 99;
+    barrierMesh.material.opacity = 0;
+    rugPullFlash = (status === 409) ? 1.0 : 0;
+
+    const statusEl = document.getElementById('hud3dStatus');
+    const dotEl = document.getElementById('hud3dDot');
+    const color = isBlock ? '#f43f5e' : (isPause ? '#f59e0b' : '#10b981');
+    statusEl.textContent = isBlock ? `BLOCKED HTTP ${status} @ ${LABELS[stopIdx][1].toUpperCase()}` : (isPause ? `HITL PAUSE 202 @ ${LABELS[stopIdx][1].toUpperCase()}` : `ALLOWED HTTP ${status} → MCP SERVER`);
+    dotEl.style.background = color;
+    dotEl.style.boxShadow = `0 0 10px ${color}`;
+  }
+
+  function setView(mode, btn) {
+    document.querySelectorAll('.hud3d-btn').forEach(b => { if (b.textContent !== 'Auto-Orbit') b.classList.remove('active'); });
+    if (btn) btn.classList.add('active');
+    if (mode === 'overview') cameraTarget = { pos: new THREE.Vector3(0, 4.8, 13.8), look: new THREE.Vector3(0, 0.4, 0) };
+    if (mode === 'side')     cameraTarget = { pos: new THREE.Vector3(-11.2, 3.0, 9.6), look: new THREE.Vector3(0.5, 0.5, 0) };
+    if (mode === 'top')      cameraTarget = { pos: new THREE.Vector3(0, 15.8, 5.0), look: new THREE.Vector3(0, 0, 0) };
+  }
+
+  function toggleOrbit(btn) {
+    autoOrbit = !autoOrbit;
+    controls.autoRotate = autoOrbit;
+    controls.autoRotateSpeed = 1.1;
+    if (btn) btn.classList.toggle('active', autoOrbit);
+  }
+
+  function resize() {
+    const w = wrap.clientWidth || 640;
+    const h = wrap.clientHeight || 290;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h, false);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const tmpColor = new THREE.Color();
+  let lastT = performance.now();
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.max(0, Math.min(0.05, (now - lastT) / 1000));
+    lastT = now;
+
+    // Gentle node rotations
+    agentMesh.rotation.y += dt * 0.6; agentMesh.rotation.x += dt * 0.25;
+    agentRing.rotation.z -= dt * 0.4;
+    mcpMesh.rotation.y -= dt * 0.55;
+    mcpShield.rotation.z += dt * (rugPullFlash > 0 ? 3.5 : 0.35);
+
+    if (rugPullFlash > 0) {
+      rugPullFlash = Math.max(0, rugPullFlash - dt * 0.45);
+      mcpShield.material.color.setHex(rugPullFlash > 0.15 ? 0xf43f5e : 0x10b981);
+      mcpMat.emissive.setHex(rugPullFlash > 0.15 ? 0xe11d48 : 0x047857);
+    }
+
+    // Smooth ambient packet stream
+    for (let i = 0; i < ambCount; i++) {
+      ambProgress[i] = ((ambProgress[i] + dt * 0.11) % 1 + 1) % 1;
+      const p = fullCurve.getPointAt(ambProgress[i]);
+      dummy.position.copy(p);
+      dummy.scale.setScalar(0.85 + Math.sin(now * 0.004 + i) * 0.15);
+      dummy.updateMatrix();
+      ambInst.setMatrixAt(i, dummy.matrix);
+    }
+    ambInst.instanceMatrix.needsUpdate = true;
+
+    // Smooth pillar emissive lerping
+    for (let i = 0; i < pillars.length; i++) {
+      const p = pillars[i];
+      tmpColor.setHex(p.targetEmissive);
+      p.baseMat.emissive.lerp(tmpColor, dt * 6);
+      p.baseMat.emissiveIntensity += (p.targetIntensity - p.baseMat.emissiveIntensity) * dt * 6;
+      p.ring.scale.setScalar(1 + Math.sin(now * 0.004 + i * 0.6) * 0.04);
+    }
+
+    // Active hero packet animation
+    if (hero.active) {
+      if (!hero.arrived) {
+        hero.t = Math.min(hero.maxT, hero.t + dt * 1.25);
+        heroMesh.position.copy(fullCurve.getPointAt(hero.t));
+        heroMesh.scale.setScalar(1.0 + Math.sin(now * 0.02) * 0.14);
+
+        const curIdx = Math.floor(hero.t * 9) - 1;
+        for (let i = 0; i <= Math.min(curIdx, hero.stopIdx - 1); i++) setPillarState(i, 'pass');
+
+        if (hero.t >= hero.maxT) {
+          hero.arrived = true;
+          hero.arriveAge = 0;
+          const isBlock = hero.status >= 400;
+          const isPause = hero.status === 202;
+          setPillarState(hero.stopIdx, isBlock ? 'block' : (isPause ? 'pause' : 'pass'));
+          shockRing.position.copy(isBlock || isPause ? pillars[hero.stopIdx].pos : mcpPos);
+          shockRing.position.y += isBlock || isPause ? 0.0 : 0.0;
+          shockRing.material.color.setHex(isBlock ? 0xf43f5e : (isPause ? 0xf59e0b : 0x10b981));
+          shockAge = 0;
+          if (isBlock) {
+            barrierMesh.position.copy(pillars[hero.stopIdx].pos);
+            barrierMesh.position.x -= 0.52;
+            barrierMesh.material.opacity = 0.48;
+          }
+        }
+      } else {
+        hero.arriveAge += dt;
+        if (hero.status === 202) {
+          heroMesh.position.y = pillars[hero.stopIdx].pos.y + Math.sin(now * 0.006) * 0.25 + 0.55;
+        } else if (hero.arriveAge > 1.0) {
+          heroMesh.visible = false;
+          hero.active = false;
+        }
+      }
+    }
+
+    if (shockAge < 1.3) {
+      shockAge += dt;
+      const k = shockAge / 1.3;
+      shockRing.scale.setScalar(1 + k * 7.5);
+      shockRing.material.opacity = Math.max(0, (1 - k) * 0.85);
+    }
+    if (barrierMesh.material.opacity > 0.01 && (!hero.arrived || hero.arriveAge > 0.9)) {
+      barrierMesh.material.opacity = Math.max(0, barrierMesh.material.opacity - dt * 0.55);
+    }
+
+    if (cameraTarget) {
+      camera.position.lerp(cameraTarget.pos, dt * 5);
+      controls.target.lerp(cameraTarget.look, dt * 5);
+      if (camera.position.distanceTo(cameraTarget.pos) < 0.08) cameraTarget = null;
+    }
+
+    controls.update();
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(animate);
+
+  window.chamber3D = { triggerPacket, setView, toggleOrbit };
+}
+
+initChamber3D();
 </script>
 </body>
 </html>
