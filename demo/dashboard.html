@@ -51,6 +51,9 @@
   .btn-sm { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 7px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; font-weight: 500; }
   .btn-sm:hover { border-color: var(--sky); }
   .btn-sm.danger:hover { border-color: var(--crimson); color: var(--crimson); }
+  .btn-sm.demo-run { background: linear-gradient(135deg, rgba(2,132,199,.25), rgba(16,185,129,.22)); border-color: rgba(56,189,248,.55); color: #f8fafc; font-weight: 600; }
+  .btn-sm.demo-run:hover { border-color: var(--emerald); box-shadow: 0 0 14px rgba(56,189,248,.28); }
+  .btn-sm.demo-run.running { border-color: var(--amber); background: rgba(245,158,11,.18); color: #fde68a; }
 
   /* KPI Strip */
   .kpis { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 12px; margin-bottom: 18px; }
@@ -69,6 +72,7 @@
   /* Scenario Buttons */
   .sc-btn { width: 100%; background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-bottom: 7px; cursor: pointer; text-align: left; color: var(--text); transition: .12s; }
   .sc-btn:hover { border-color: var(--sky); transform: translateX(2px); }
+  .sc-btn.active-run { border-color: var(--sky); box-shadow: 0 0 16px rgba(56,189,248,.32); transform: translateX(3px); background: #162440; }
   .sc-btn.allow { border-left: 3px solid var(--emerald); }
   .sc-btn.block { border-left: 3px solid var(--crimson); }
   .sc-btn.pause { border-left: 3px solid var(--amber); }
@@ -129,7 +133,7 @@
       <div class="brand-badge">CH</div>
       <div>
         <h1>CHAMBER</h1>
-        <span>MCP Security Control Plane</span>
+        <span>MCP Control Plane &middot; v2.1</span>
       </div>
     </div>
     <button class="nav-btn active" onclick="showTab('overview', this)">Overview &amp; Lab</button>
@@ -152,6 +156,7 @@
         <div class="sub">Real-time enforcement across Go (:8080) → OPA → Redis (:6379) → Python Sidecar (:8090) → PostgreSQL (:5432)</div>
       </div>
       <div class="top-actions">
+        <button class="btn-sm demo-run" id="autoDemoBtn" onclick="toggleFullDemo()">&#9654; Run Full 10-Step Demo</button>
         <button class="btn-sm" onclick="refreshAll()">Refresh Data</button>
         <button class="btn-sm danger" onclick="runCase('reset_demo')">Reset Pin &amp; Rug Pull</button>
       </div>
@@ -171,43 +176,43 @@
       <div class="overview-grid">
         <div class="card">
           <div class="card-title">Interactive Attack Lab</div>
-          <button class="sc-btn allow" onclick="runCase('clean_list')">
+          <button class="sc-btn allow" data-case="clean_list" onclick="runCase('clean_list')">
             <div class="sc-head">1. Clean tools/list <span class="sc-tag">200</span></div>
             <div class="sc-desc">Fetches tool menu &amp; pins SHA-256 in Postgres</div>
           </button>
-          <button class="sc-btn block" onclick="runCase('bad_origin')">
+          <button class="sc-btn block" data-case="bad_origin" onclick="runCase('bad_origin')">
             <div class="sc-head">2. Evil Website Origin <span class="sc-tag">403</span></div>
             <div class="sc-desc">DNS rebinding attack from evil.com</div>
           </button>
-          <button class="sc-btn block" onclick="runCase('missing_jwt')">
+          <button class="sc-btn block" data-case="missing_jwt" onclick="runCase('missing_jwt')">
             <div class="sc-head">3. Missing Bearer JWT <span class="sc-tag">401</span></div>
             <div class="sc-desc">Unauthenticated request rejected</div>
           </button>
-          <button class="sc-btn block" onclick="runCase('header_mismatch')">
+          <button class="sc-btn block" data-case="header_mismatch" onclick="runCase('header_mismatch')">
             <div class="sc-head">4. Header-Body Mismatch <span class="sc-tag">400</span></div>
             <div class="sc-desc">Spoofed Mcp-Method vs real JSON body</div>
           </button>
-          <button class="sc-btn block" onclick="runCase('opa_intern')">
+          <button class="sc-btn block" data-case="opa_intern" onclick="runCase('opa_intern')">
             <div class="sc-head">5. Intern Calling query_db <span class="sc-tag">403</span></div>
             <div class="sc-desc">Blocked by embedded OPA Rego v1</div>
           </button>
-          <button class="sc-btn block" onclick="runCase('sql_cte_delete')">
+          <button class="sc-btn block" data-case="sql_cte_delete" onclick="runCase('sql_cte_delete')">
             <div class="sc-head">6. Trojan-Horse SQL CTE <span class="sc-tag">403</span></div>
             <div class="sc-desc">WITH d AS (DELETE FROM orders...) blocked</div>
           </button>
-          <button class="sc-btn allow" onclick="runCase('sql_rewrite_pii')">
+          <button class="sc-btn allow" data-case="sql_rewrite_pii" onclick="runCase('sql_rewrite_pii')">
             <div class="sc-head">7. Safe SQL + AWS Key Leak <span class="sc-tag">200</span></div>
             <div class="sc-desc">sqlglot tenant rewrite + [REDACTED_AWS_KEY]</div>
           </button>
-          <button class="sc-btn pause" onclick="runCase('hitl_pause')">
+          <button class="sc-btn pause" data-case="hitl_pause" onclick="runCase('hitl_pause')">
             <div class="sc-head">8. High-Risk delete_user <span class="sc-tag">202</span></div>
             <div class="sc-desc">Pauses for admin approval (15m TTL)</div>
           </button>
-          <button class="sc-btn block" onclick="runCase('loop_429')">
+          <button class="sc-btn block" data-case="loop_429" onclick="runCase('loop_429')">
             <div class="sc-head">9. Runaway Agent Loop <span class="sc-tag">429</span></div>
-            <div class="sc-desc">5 rapid calls trip Redis Lua window (cap=4)</div>
+            <div class="sc-desc">Trips live Redis Lua cap + Retry-After</div>
           </button>
-          <button class="sc-btn block" onclick="runCase('rug_pull')">
+          <button class="sc-btn block" data-case="rug_pull" onclick="runCase('rug_pull')">
             <div class="sc-head">10. Server Rug Pull <span class="sc-tag">409</span></div>
             <div class="sc-desc">Mutates tools/list vs pinned SHA-256</div>
           </button>
@@ -433,7 +438,9 @@ async function saveConfig() {
     enable_pii_redaction: document.getElementById('cfgPii').checked,
   };
   const r = await fetch('/api/admin/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
-  document.getElementById('cfgMsg').textContent = r.ok ? 'Saved to PostgreSQL tenant_configs (live)!' : 'Error saving config';
+  const data = await r.json().catch(() => ({}));
+  const ts = data.updated_at ? new Date(data.updated_at).toLocaleTimeString() : '';
+  document.getElementById('cfgMsg').textContent = r.ok ? `Saved to PostgreSQL tenant_configs${ts ? ' at ' + ts : ''} (live)!` : 'Error saving config';
 }
 
 async function addServer() {
@@ -493,7 +500,59 @@ function paintPipeline(stoppedAt, status) {
   });
 }
 
+const DEMO_SEQUENCE = [
+  'clean_list','bad_origin','missing_jwt','header_mismatch','opa_intern',
+  'sql_cte_delete','sql_rewrite_pii','hitl_pause','loop_429','rug_pull'
+];
+let demoRunning = false;
+let demoCancelled = false;
+
+function sleep(ms) { return new Promise(res => setTimeout(res, ms)); }
+
+function highlightCase(name) {
+  document.querySelectorAll('.sc-btn').forEach(b => b.classList.remove('active-run'));
+  if (!name) return;
+  const el = document.querySelector(`.sc-btn[data-case="${name}"]`);
+  if (el) { el.classList.add('active-run'); el.scrollIntoView({block:'nearest', behavior:'smooth'}); }
+}
+
+async function toggleFullDemo() {
+  const btn = document.getElementById('autoDemoBtn');
+  if (demoRunning) { demoCancelled = true; return; }
+  demoRunning = true;
+  demoCancelled = false;
+  btn.classList.add('running');
+  btn.textContent = '■ Resetting…';
+
+  // Ensure Overview & Lab tab is visible for recordings
+  const overviewBtn = document.querySelector('.nav-btn');
+  if (overviewBtn && !document.getElementById('tab-overview').classList.contains('active')) {
+    showTab('overview', overviewBtn);
+  }
+
+  await runCase('reset_demo');
+  await sleep(500);
+
+  for (let i = 0; i < DEMO_SEQUENCE.length; i++) {
+    if (demoCancelled) break;
+    const name = DEMO_SEQUENCE[i];
+    btn.textContent = `■ Stop (${i + 1}/10)`;
+    highlightCase(name);
+    await runCase(name);
+    if (i < DEMO_SEQUENCE.length - 1) await sleep(1250);
+  }
+
+  highlightCase('');
+  btn.classList.remove('running');
+  btn.textContent = demoCancelled ? '▶ Run Full 10-Step Demo' : '✓ Demo Complete (10/10)';
+  demoRunning = false;
+  if (!demoCancelled) {
+    setTimeout(() => { if (!demoRunning) btn.textContent = '▶ Run Full 10-Step Demo'; }, 2800);
+  }
+}
+
 async function runCase(name) {
+  highlightCase(name === 'reset_demo' ? '' : name);
   const res = await fetch('/api/run?case=' + encodeURIComponent(name), {method:'POST'});
   const data = await res.json();
   document.getElementById('reqBox').textContent = JSON.stringify(data.request, null, 2);

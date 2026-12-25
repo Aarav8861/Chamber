@@ -89,6 +89,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux, wrap func(http.Handler) http
 			storage.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		if saved, err := s.store.GetServer(r.Context(), srv.Name); err == nil {
+			srv = saved
+		} else {
+			srv.UpdatedAt = time.Now().UTC()
+		}
 		if s.router != nil {
 			s.router.Invalidate(srv.Name)
 		}
@@ -151,6 +156,11 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux, wrap func(http.Handler) http
 		if err := s.store.UpsertTenantConfig(r.Context(), cfg); err != nil {
 			storage.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
+		}
+		if saved, err := s.store.GetTenantConfig(r.Context(), tenant); err == nil {
+			cfg = saved
+		} else {
+			cfg.UpdatedAt = time.Now().UTC()
 		}
 		storage.WriteJSON(w, http.StatusOK, cfg)
 	})))
