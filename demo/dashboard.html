@@ -51,12 +51,12 @@
   .dot.down { background: var(--crimson); }
 
   /* Main */
-  .main { flex: 1; padding: 20px 24px; overflow-x: hidden; }
-  .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; flex-wrap: wrap; }
-  .topbar h2 { margin: 0; font-size: 19px; font-weight: 700; }
-  .topbar .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .main { flex: 1; padding: 14px 20px; overflow-x: hidden; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; gap: 12px; flex-wrap: wrap; }
+  .topbar h2 { margin: 0; font-size: 18px; font-weight: 700; }
+  .topbar .sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
   .top-actions { display: flex; gap: 8px; align-items: center; }
-  .btn-sm { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 7px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; font-weight: 500; }
+  .btn-sm { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12px; cursor: pointer; font-weight: 500; }
   .btn-sm:hover { border-color: var(--sky); }
   .btn-sm.danger:hover { border-color: var(--crimson); color: var(--crimson); }
   .btn-sm.demo-run { background: linear-gradient(135deg, rgba(2,132,199,.25), rgba(16,185,129,.22)); border-color: rgba(56,189,248,.55); color: #f8fafc; font-weight: 600; }
@@ -64,11 +64,10 @@
   .btn-sm.demo-run.running { border-color: var(--amber); background: rgba(245,158,11,.18); color: #fde68a; }
 
   /* KPI Strip */
-  .kpis { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 12px; margin-bottom: 18px; }
-  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
-  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-  .kpi-val { font-family: var(--mono); font-size: 24px; font-weight: 700; margin-top: 4px; }
-  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 10px; margin-bottom: 11px; }
+  .kpi-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .kpi-val { font-family: var(--mono); font-size: 21px; font-weight: 700; margin-top: 2px; }
+  .kpi-sub { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
 
   /* Layout */
   .tab { display: none; }
@@ -77,14 +76,43 @@
   /* Glassmorphic 3D Stage */
   .stage3d-wrap {
     position: relative;
-    height: 290px;
+    height: 238px;
     border-radius: 10px;
     overflow: hidden;
-    margin-bottom: 12px;
+    margin-bottom: 9px;
     border: 1px solid rgba(56,189,248,.22);
     background: radial-gradient(ellipse at 50% 45%, #0c1931 0%, #050811 72%);
     box-shadow: inset 0 0 40px rgba(2,132,199,.12);
   }
+  .pillar-inspector {
+    position: absolute; bottom: 30px; left: 12px; max-width: 310px;
+    background: rgba(8, 14, 28, 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(56,189,248,.35);
+    border-radius: 9px;
+    padding: 9px 11px;
+    font-size: 11.5px;
+    color: var(--text);
+    box-shadow: 0 10px 28px rgba(0,0,0,.45);
+    z-index: 6;
+    display: none;
+  }
+  .pillar-inspector-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 700; color: #7dd3fc; }
+  .pillar-inspector-close { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+  .pillar-inspector-close:hover { color: #fff; }
+  .pillar-inspector-file { margin-top: 5px; font-family: var(--mono); font-size: 10.5px; color: #6ee7b7; }
+  .json-key { color: #7dd3fc; }
+  .json-str { color: #6ee7b7; }
+  .json-num { color: #fbbf24; }
+  .json-bool { color: #c084fc; }
+  .json-redact { background: rgba(245,158,11,.2); color: #fcd34d; border: 1px solid rgba(245,158,11,.45); border-radius: 4px; padding: 0 4px; font-weight: 700; }
+  .copy-curl-btn {
+    background: rgba(30,41,59,.85); border: 1px solid var(--border); color: #cbd5e1;
+    border-radius: 5px; padding: 1px 7px; font-size: 10px; font-family: var(--mono);
+    cursor: pointer; margin-left: 6px;
+  }
+  .copy-curl-btn:hover { border-color: var(--sky); color: #fff; }
   #stage3dCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
   #stage3dCanvas:active { cursor: grabbing; }
   .hud3d-top {
@@ -138,20 +166,20 @@
     backdrop-filter: blur(10px);
     border: 1px solid rgba(148,163,184,.13);
     border-radius: 10px;
-    padding: 14px 16px;
+    padding: 11px 14px;
     box-shadow: 0 10px 30px rgba(0,0,0,.28);
   }
   .kpi {
     background: linear-gradient(180deg, rgba(15,23,42,.92), rgba(11,17,32,.96));
     border: 1px solid rgba(148,163,184,.13);
     border-radius: 10px;
-    padding: 12px 14px;
+    padding: 9px 12px;
     box-shadow: 0 8px 24px rgba(0,0,0,.22);
   }
-  .card-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #7dd3fc; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; }
+  .card-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: #7dd3fc; font-weight: 700; margin: 0 0 9px; display: flex; align-items: center; justify-content: space-between; }
 
   /* Scenario Buttons */
-  .sc-btn { width: 100%; background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-bottom: 7px; cursor: pointer; text-align: left; color: var(--text); transition: .12s; }
+  .sc-btn { width: 100%; background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 6.5px 9.5px; margin-bottom: 5px; cursor: pointer; text-align: left; color: var(--text); transition: .12s; }
   .sc-btn:hover { border-color: var(--sky); transform: translateX(2px); }
   .sc-btn.active-run { border-color: var(--sky); box-shadow: 0 0 16px rgba(56,189,248,.32); transform: translateX(3px); background: #162440; }
   .sc-btn.allow { border-left: 3px solid var(--emerald); }
@@ -162,11 +190,11 @@
   .sc-tag { font-family: var(--mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #cbd5e1; }
 
   /* Pipeline Trace */
-  .pipe-wrap { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin-bottom: 14px; }
-  .pnode { background: #0b1222; border: 1px solid var(--border); border-radius: 8px; padding: 8px 6px; text-align: center; transition: .2s; }
-  .pnode .pnum { font-family: var(--mono); font-size: 9px; color: var(--muted); }
-  .pnode .pname { font-size: 11px; font-weight: 600; margin-top: 2px; }
-  .pnode .pstate { font-family: var(--mono); font-size: 9px; margin-top: 4px; color: var(--muted); }
+  .pipe-wrap { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin-bottom: 9px; }
+  .pnode { background: #0b1222; border: 1px solid var(--border); border-radius: 7px; padding: 5px 4px; text-align: center; transition: .2s; }
+  .pnode .pnum { font-family: var(--mono); font-size: 8.5px; color: var(--muted); }
+  .pnode .pname { font-size: 10px; font-weight: 600; margin-top: 1px; }
+  .pnode .pstate { font-family: var(--mono); font-size: 8.5px; margin-top: 2px; color: var(--muted); }
   .pnode.pass { background: var(--emerald-bg); border-color: var(--emerald); }
   .pnode.pass .pstate { color: var(--emerald); }
   .pnode.block { background: var(--crimson-bg); border-color: var(--crimson); box-shadow: 0 0 12px rgba(244,63,94,.22); }
@@ -174,9 +202,9 @@
   .pnode.pause { background: var(--amber-bg); border-color: var(--amber); box-shadow: 0 0 12px rgba(245,158,11,.22); }
   .pnode.pause .pstate { color: var(--amber); }
 
-  .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
-  .box-label { font-size: 11px; color: var(--muted); margin-bottom: 5px; display: flex; justify-content: space-between; align-items: center; }
-  pre { margin: 0; background: #060911; border: 1px solid #18233c; border-radius: 8px; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+  .box-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+  pre { margin: 0; background: #060911; border: 1px solid #18233c; border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 11px; line-height: 1.42; max-height: 176px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 
   .callout { background: var(--amber-bg); border: 1px solid var(--amber); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 12.5px; display: none; }
   .callout-btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
@@ -316,8 +344,16 @@
                 </div>
               </div>
               <canvas id="stage3dCanvas"></canvas>
+              <div class="pillar-inspector" id="pillarInspector">
+                <div class="pillar-inspector-head">
+                  <span id="piTitle">01 TransportGuard</span>
+                  <button class="pillar-inspector-close" onclick="document.getElementById('pillarInspector').style.display='none'" title="Close">&times;</button>
+                </div>
+                <div id="piDesc" style="color:#cbd5e1;line-height:1.4;"></div>
+                <div class="pillar-inspector-file" id="piFile"></div>
+              </div>
               <div class="hud3d-bottom">
-                <span>Drag to orbit · Scroll to zoom</span>
+                <span>Drag to orbit · Scroll to zoom · Click any pillar</span>
                 <span id="hud3dLegend" style="color:#7dd3fc;">● ALLOW &nbsp;<span style="color:#f43f5e;">● BLOCK</span> &nbsp;<span style="color:#f59e0b;">● HITL 202</span></span>
               </div>
               <div class="stage3d-fallback" id="stage3dFallback">WebGL unavailable or offline — 2D pipeline trace below remains live.</div>
@@ -344,7 +380,10 @@
 
             <div class="diff-grid">
               <div>
-                <div class="box-label"><span>Incoming MCP Request</span><span id="req-summary" class="mono">-</span></div>
+                <div class="box-label">
+                  <span>Incoming MCP Request <button class="copy-curl-btn" id="copyCurlBtn" onclick="copyLastCurl()">Copy curl</button></span>
+                  <span id="req-summary" class="mono">-</span>
+                </div>
                 <pre id="reqBox">Select any scenario on the left to inspect live wire traffic.</pre>
               </div>
               <div>
@@ -352,7 +391,7 @@
                 <pre id="respBox">-</pre>
               </div>
             </div>
-            <div id="explainBox" style="font-size:12.5px;color:#cbd5e1;background:#0a1120;border:1px solid var(--border);border-radius:8px;padding:9px 12px;">
+            <div id="explainBox" style="font-size:12px;color:#cbd5e1;background:#0a1120;border:1px solid var(--border);border-radius:8px;padding:7px 11px;">
               <strong>What happened:</strong> Click a scenario on the left to see a plain-English explanation of which layer caught, rewrote, or allowed the request.
             </div>
           </div>
@@ -650,12 +689,42 @@ async function toggleFullDemo() {
   }
 }
 
+let lastReqObj = null;
+
+function escHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function highlightJSON(obj) {
+  const raw = escHtml(JSON.stringify(obj, null, 2));
+  return raw
+    .replace(/(&quot;|")(\\.|[^"\\])*?\1(?=\s*:)/g, m => `<span class="json-key">${m}</span>`)
+    .replace(/(:\s*)(&quot;|")((?:\\.|[^"\\])*)\2/g, (_, sep, q, val) => {
+      const styled = val.replace(/(\[REDACTED_[A-Z_]+\])/g, '<span class="json-redact">$1</span>');
+      return `${sep}<span class="json-str">${q}${styled}${q}</span>`;
+    })
+    .replace(/(:\s*)(-?\d+(?:\.\d+)?)/g, '$1<span class="json-num">$2</span>')
+    .replace(/(:\s*)(true|false|null)/g, '$1<span class="json-bool">$2</span>');
+}
+
+async function copyLastCurl() {
+  if (!lastReqObj) return;
+  const cmd = `curl -X POST http://127.0.0.1:8080/mcp -H "Content-Type: application/json" -H "Origin: http://localhost:3000" -H "Authorization: Bearer <JWT>" -d '${JSON.stringify(lastReqObj)}'`;
+  try {
+    await navigator.clipboard.writeText(cmd);
+    const btn = document.getElementById('copyCurlBtn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy curl'; }, 1400);
+  } catch (e) {}
+}
+
 async function runCase(name) {
   highlightCase(name === 'reset_demo' ? '' : name);
   const res = await fetch('/api/run?case=' + encodeURIComponent(name), {method:'POST'});
   const data = await res.json();
-  document.getElementById('reqBox').textContent = JSON.stringify(data.request, null, 2);
-  document.getElementById('respBox').textContent = JSON.stringify(data.response, null, 2);
+  lastReqObj = data.request || null;
+  document.getElementById('reqBox').innerHTML = highlightJSON(data.request);
+  document.getElementById('respBox').innerHTML = highlightJSON(data.response);
   const badge = document.getElementById('statusBadge');
   badge.textContent = 'HTTP ' + data.status;
   badge.className = 'pill ' + (data.status === 202 ? 'HITL_PAUSE' : (data.status >= 400 ? 'BLOCK' : 'ALLOW'));
@@ -677,7 +746,7 @@ async function runCase(name) {
 async function hitlAction(id, action) {
   const res = await fetch(`/api/hitl/action?id=${encodeURIComponent(id)}&action=${encodeURIComponent(action)}`, {method:'POST'});
   const data = await res.json();
-  document.getElementById('respBox').textContent = JSON.stringify(data.response, null, 2);
+  document.getElementById('respBox').innerHTML = highlightJSON(data.response);
   const badge = document.getElementById('statusBadge');
   badge.textContent = 'HTTP ' + data.status;
   badge.className = 'pill ' + (data.status >= 400 ? 'BLOCK' : 'ALLOW');
@@ -787,6 +856,17 @@ refreshAll();
 </script>
 
 <script type="module">
+const PILLAR_INFO = [
+  { title: '01 TransportGuard (400 / 403)', desc: 'Stops DNS rebinding (Origin allowlist), spoofed Mcp-Method/Mcp-Name headers, and JSON-RPC batch smuggling before auth runs.', file: 'internal/security/transport.go' },
+  { title: '02 JWT / OAuth 2.1 JWKS (401)', desc: 'Verifies RS256/ES256 JWKS or HS256 JWT with audience binding, then strips Authorization so secrets never leak upstream.', file: 'internal/auth/jwt.go · jwks.go' },
+  { title: '03 Async AuditLogger', desc: 'Non-blocking structured audit writer storing tenant, subject, role, decision, HTTP status, and latency in PostgreSQL.', file: 'internal/storage/postgres.go' },
+  { title: '04 Embedded OPA Rego v1 (403)', desc: 'Zero-trust RBAC policy engine (default allow := false), 50ms eval timeout, and http.send disabled.', file: 'internal/policy/opa.go · policies/chamber.rego' },
+  { title: '05 Redis Lua Circuit Breaker (429)', desc: 'Atomic sliding-window per-tenant rate limit (live hot-reload) + 3-state circuit breaker returning standard Retry-After.', file: 'internal/ratelimit/circuit_breaker.go' },
+  { title: '06 Hybrid HITL Gate (202)', desc: 'Layer-1 glob patterns + Layer-2 AI semantic risk scorer pause destructive tools with 15m TTL & SHA-256 payload binding.', file: 'internal/hitl/middleware.go · risk_scorer.py' },
+  { title: '07 Python AI / AST Sidecar (403)', desc: 'sqlglot multi-scope AST blocks CTE DELETEs, injects tenant_id + LIMIT, scans prompt injections, and redacts leaked secrets.', file: 'sidecar/guardrails/sql_guard.py · pii_redactor.py' },
+  { title: '08 Multi-Upstream & Pin (409)', desc: 'Routes /mcp/{name} with socket-level SSRF lock (Dialer.Control) and canonical SHA-256 manifest pinning against rug pulls.', file: 'internal/security/manifest.go · internal/router/' }
+];
+
 const LABELS = [
   ['01', 'Transport'], ['02', 'JWT Auth'], ['03', 'AuditLog'], ['04', 'OPA Rego'],
   ['05', 'Redis CB'],  ['06', 'HITL Gate'], ['07', 'AI / AST'], ['08', 'Pin Proxy']
@@ -918,6 +998,18 @@ async function initChamber3D() {
   mcpLbl.position.set(mcpPos.x, 2.25, 0);
   scene.add(mcpLbl);
 
+  // Shared soft radial glow texture (used for floor light pools + packet halo)
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = 128; glowCanvas.height = 128;
+  const gctx = glowCanvas.getContext('2d');
+  const grad = gctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.38)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, 128, 128);
+  const glowTex = new THREE.CanvasTexture(glowCanvas);
+
   // 8 Security Monolith Pillars
   const pillars = xs.map((x, i) => {
     const zCurve = Math.sin((i / 7) * Math.PI) * -0.9; // gentle concave arc for depth
@@ -928,7 +1020,18 @@ async function initChamber3D() {
     });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.3, 0.92), baseMat);
     mesh.position.set(x, -0.35, zCurve);
+    mesh.userData = { pillarIndex: i };
     scene.add(mesh);
+
+    // Floor glow pool reflecting pillar state onto the cyber grid
+    const poolMat = new THREE.MeshBasicMaterial({
+      map: glowTex, color: 0x0ea5e9, transparent: true, opacity: 0.22,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    });
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), poolMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(x, -1.56, zCurve);
+    scene.add(pool);
 
     // Top glowing status ring
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 });
@@ -949,7 +1052,7 @@ async function initChamber3D() {
     lbl.position.set(x, 1.95 + (i % 2 === 0 ? 0.32 : -0.18), zCurve);
     scene.add(lbl);
 
-    return { mesh, baseMat, ring, ringMat, edges, pos: new THREE.Vector3(x, 0.5, zCurve), targetEmissive: 0x0ea5e9, targetIntensity: 0.16 };
+    return { mesh, baseMat, ring, ringMat, poolMat, edges, pos: new THREE.Vector3(x, 0.5, zCurve), targetEmissive: 0x0ea5e9, targetIntensity: 0.16, targetPool: 0.2 };
   });
 
   // Curved pipe spline connecting Agent -> 8 pillars -> MCP
@@ -968,11 +1071,16 @@ async function initChamber3D() {
   const ambProgress = Array.from({ length: ambCount }, (_, i) => i / ambCount);
   const dummy = new THREE.Object3D();
 
-  // Active hero packet + expanding shockwave ring + laser barrier
+  // Active hero packet + additive glow halo + expanding shockwave ring + laser barrier
   const heroMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.28, 16, 16),
+    new THREE.SphereGeometry(0.26, 16, 16),
     new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
   );
+  const heroHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: glowTex, color: 0x38bdf8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  heroHalo.scale.set(1.5, 1.5, 1);
+  heroMesh.add(heroHalo);
   heroMesh.visible = false;
   scene.add(heroMesh);
 
@@ -995,22 +1103,61 @@ async function initChamber3D() {
   let cameraTarget = null;
   let autoOrbit = false;
   let rugPullFlash = 0;
+  let activeStopIdx = -1;
+  let activeStopMode = 'idle';
+
+  // Raycaster for clickable 3D pillar inspector
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const pillarMeshes = pillars.map(p => p.mesh);
+  let pointerDownPos = { x: 0, y: 0 };
+
+  function updatePointer(ev) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+  canvas.addEventListener('pointerdown', ev => { pointerDownPos = { x: ev.clientX, y: ev.clientY }; });
+  canvas.addEventListener('pointermove', ev => {
+    updatePointer(ev);
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(pillarMeshes, false);
+    canvas.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+  });
+  canvas.addEventListener('pointerup', ev => {
+    if (Math.hypot(ev.clientX - pointerDownPos.x, ev.clientY - pointerDownPos.y) > 6) return; // ignore drag orbit
+    updatePointer(ev);
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(pillarMeshes, false);
+    const card = document.getElementById('pillarInspector');
+    if (hits.length > 0) {
+      const info = PILLAR_INFO[hits[0].object.userData.pillarIndex];
+      if (info) {
+        document.getElementById('piTitle').textContent = info.title;
+        document.getElementById('piDesc').textContent = info.desc;
+        document.getElementById('piFile').textContent = 'Source: ' + info.file;
+        card.style.display = 'block';
+      }
+    } else {
+      card.style.display = 'none';
+    }
+  });
 
   function setPillarState(i, mode) {
     const p = pillars[i];
     if (!p) return;
     if (mode === 'pass') {
-      p.targetEmissive = 0x10b981; p.targetIntensity = 0.72;
-      p.ringMat.color.setHex(0x10b981); p.edges.material.color.setHex(0x10b981);
+      p.targetEmissive = 0x10b981; p.targetIntensity = 0.72; p.targetPool = 0.42;
+      p.ringMat.color.setHex(0x10b981); p.poolMat.color.setHex(0x10b981); p.edges.material.color.setHex(0x10b981);
     } else if (mode === 'block') {
-      p.targetEmissive = 0xf43f5e; p.targetIntensity = 1.1;
-      p.ringMat.color.setHex(0xf43f5e); p.edges.material.color.setHex(0xf43f5e);
+      p.targetEmissive = 0xf43f5e; p.targetIntensity = 1.15; p.targetPool = 0.62;
+      p.ringMat.color.setHex(0xf43f5e); p.poolMat.color.setHex(0xf43f5e); p.edges.material.color.setHex(0xf43f5e);
     } else if (mode === 'pause') {
-      p.targetEmissive = 0xf59e0b; p.targetIntensity = 0.95;
-      p.ringMat.color.setHex(0xf59e0b); p.edges.material.color.setHex(0xf59e0b);
+      p.targetEmissive = 0xf59e0b; p.targetIntensity = 0.98; p.targetPool = 0.56;
+      p.ringMat.color.setHex(0xf59e0b); p.poolMat.color.setHex(0xf59e0b); p.edges.material.color.setHex(0xf59e0b);
     } else {
-      p.targetEmissive = 0x0ea5e9; p.targetIntensity = 0.14;
-      p.ringMat.color.setHex(0x38bdf8); p.edges.material.color.setHex(0x38bdf8);
+      p.targetEmissive = 0x0ea5e9; p.targetIntensity = 0.14; p.targetPool = 0.18;
+      p.ringMat.color.setHex(0x38bdf8); p.poolMat.color.setHex(0x0ea5e9); p.edges.material.color.setHex(0x38bdf8);
     }
   }
 
@@ -1021,9 +1168,13 @@ async function initChamber3D() {
     const maxT = (status >= 200 && status < 300 && status !== 202) ? 1.0 : (stopIdx + 1) / 9;
     const isBlock = status >= 400;
     const isPause = status === 202;
-    heroMesh.material.color.setHex(isBlock ? 0xf43f5e : (isPause ? 0xf59e0b : 0x10b981));
+    const hex = isBlock ? 0xf43f5e : (isPause ? 0xf59e0b : 0x10b981);
+    heroMesh.material.color.setHex(hex);
+    heroHalo.material.color.setHex(hex);
     heroMesh.visible = true;
     hero = { active: true, t: 0, maxT, stopIdx, status, arrived: false, arriveAge: 0 };
+    activeStopIdx = (isBlock || isPause) ? stopIdx : -1;
+    activeStopMode = isBlock ? 'block' : (isPause ? 'pause' : 'idle');
     shockAge = 99;
     barrierMesh.material.opacity = 0;
     rugPullFlash = (status === 409) ? 1.0 : 0;
@@ -1092,13 +1243,15 @@ async function initChamber3D() {
     }
     ambInst.instanceMatrix.needsUpdate = true;
 
-    // Smooth pillar emissive lerping
+    // Smooth pillar emissive + floor pool lerping (+ breathing pulse on active block/pause pillar)
     for (let i = 0; i < pillars.length; i++) {
       const p = pillars[i];
+      const pulse = (i === activeStopIdx && activeStopMode !== 'idle') ? Math.sin(now * 0.0055) * 0.24 : 0;
       tmpColor.setHex(p.targetEmissive);
       p.baseMat.emissive.lerp(tmpColor, dt * 6);
-      p.baseMat.emissiveIntensity += (p.targetIntensity - p.baseMat.emissiveIntensity) * dt * 6;
-      p.ring.scale.setScalar(1 + Math.sin(now * 0.004 + i * 0.6) * 0.04);
+      p.baseMat.emissiveIntensity += ((p.targetIntensity + pulse) - p.baseMat.emissiveIntensity) * dt * 6;
+      p.poolMat.opacity += ((p.targetPool + pulse * 0.45) - p.poolMat.opacity) * dt * 6;
+      p.ring.scale.setScalar(1 + Math.sin(now * 0.004 + i * 0.6) * 0.04 + (pulse > 0 ? pulse * 0.22 : 0));
     }
 
     // Active hero packet animation
