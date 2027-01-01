@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CHAMBER — 3D Control Plane &amp; MCP Security Console</title>
+<title>CHAMBER — MCP Security Gateway</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script type="importmap">
 {
   "imports": {
@@ -14,505 +17,814 @@
 </script>
 <style>
   :root {
-    --bg: #070b14;
-    --sidebar: #0b1120;
-    --card: #0f172a;
-    --card-2: #131e36;
-    --border: #1e2c4a;
-    --text: #e2e8f0;
-    --muted: #8ca0c2;
-    --sky: #38bdf8;
-    --emerald: #10b981;
-    --emerald-bg: rgba(16,185,129,.12);
-    --crimson: #f43f5e;
-    --crimson-bg: rgba(244,63,94,.13);
-    --amber: #f59e0b;
-    --amber-bg: rgba(245,158,11,.13);
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --bg: #070B14;
+    --sidebar: #0B1120;
+    --card: #10192B;
+    --card-2: #142038;
+    --border: #22304A;
+    --text: #F1F5F9;
+    --muted: #94A3B8;
+    --cyan: #22D3EE;
+    --emerald: #10B981;
+    --emerald-bg: rgba(16,185,129,.13);
+    --crimson: #F43F5E;
+    --crimson-bg: rgba(244,63,94,.14);
+    --amber: #F59E0B;
+    --amber-bg: rgba(245,158,11,.14);
+    --violet: #A78BFA;
+    --violet-bg: rgba(167,139,250,.14);
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
+  html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: hidden; font-family: var(--sans); background: var(--bg); color: var(--text); }
+  body { display: flex; min-height: 100vh; }
 
   /* Sidebar */
-  .sidebar { width: 228px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 18px 12px; }
-  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
-  .brand-badge { width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg,#0284c7,#10b981); display: grid; place-items: center; font-weight: 900; font-size: 14px; color: #fff; box-shadow: 0 0 18px rgba(56,189,248,.25); }
-  .brand h1 { margin: 0; font-size: 15px; letter-spacing: .08em; }
-  .brand span { font-size: 10px; color: var(--muted); display: block; }
-  .nav-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; background: transparent; border: 1px solid transparent; color: var(--muted); padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; margin-bottom: 4px; text-align: left; }
-  .nav-btn:hover { background: rgba(56,189,248,.07); color: var(--text); }
-  .nav-btn.active { background: rgba(56,189,248,.13); border-color: rgba(56,189,248,.32); color: #f8fafc; }
-  .nav-count { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 99px; background: #1e293b; color: var(--sky); }
-  .sidebar-footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; font-size: 11px; color: var(--muted); }
-  .svc-row { display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .sidebar {
+    width: 236px; flex-shrink: 0; background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 16px 12px;
+    transition: width .2s ease, transform .22s ease;
+    z-index: 40;
+  }
+  .sidebar.collapsed { width: 68px; padding: 16px 8px; }
+  .sidebar.collapsed .nav-label,
+  .sidebar.collapsed .nav-count,
+  .sidebar.collapsed .brand-text,
+  .sidebar.collapsed .sidebar-footer-inner { display: none; }
+  .sidebar.collapsed .nav-btn { justify-content: center; padding: 10px; }
+  .sidebar.collapsed .brand { justify-content: center; padding: 4px 0 14px; }
+
+  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 6px 14px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+  .brand-logo { width: 34px; height: 34px; flex-shrink: 0; }
+  .brand-text h1 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: .09em; color: #F8FAFC; }
+  .brand-text span { font-size: 11px; color: var(--muted); display: block; margin-top: 1px; }
+
+  .nav-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; background: transparent; border: 1px solid transparent;
+    color: var(--muted); padding: 9px 10px; border-radius: 9px;
+    font-size: 13.5px; font-weight: 500; cursor: pointer; margin-bottom: 4px; text-align: left;
+    transition: .14s ease;
+  }
+  .nav-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .nav-ico { width: 17px; height: 17px; flex-shrink: 0; opacity: .88; }
+  .nav-btn:hover { background: rgba(34,211,238,.08); color: var(--text); }
+  .nav-btn.active { background: rgba(34,211,238,.13); border-color: rgba(34,211,238,.32); color: #F8FAFC; }
+  .nav-count { font-family: var(--mono); font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 99px; background: #192642; color: var(--cyan); }
+  .nav-count.warn { background: var(--amber-bg); color: #FCD34D; }
+
+  .collapse-btn {
+    margin-top: 6px; width: 100%; background: rgba(255,255,255,.03); border: 1px solid var(--border);
+    color: var(--muted); border-radius: 8px; padding: 6px; cursor: pointer; font-size: 12px;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .collapse-btn:hover { border-color: var(--cyan); color: var(--text); }
+
+  .sidebar-footer { margin-top: auto; border-top: 1px solid var(--border); padding-top: 12px; font-size: 11.5px; color: var(--muted); }
+  .svc-row { display: flex; align-items: center; justify-content: space-between; padding: 3px 4px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; flex-shrink: 0; }
   .dot.up { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
   .dot.down { background: var(--crimson); }
 
+  .drawer-backdrop { display: none; position: fixed; inset: 0; background: rgba(2,6,23,.72); z-index: 35; }
+  .drawer-backdrop.open { display: block; }
+
   /* Main */
-  .main { flex: 1; padding: 14px 20px; overflow-x: hidden; }
-  .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; gap: 12px; flex-wrap: wrap; }
-  .topbar h2 { margin: 0; font-size: 18px; font-weight: 700; }
-  .topbar .sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
-  .top-actions { display: flex; gap: 8px; align-items: center; }
-  .btn-sm { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 6px 11px; border-radius: 8px; font-size: 12px; cursor: pointer; font-weight: 500; }
-  .btn-sm:hover { border-color: var(--sky); }
-  .btn-sm.danger:hover { border-color: var(--crimson); color: var(--crimson); }
-  .btn-sm.demo-run { background: linear-gradient(135deg, rgba(2,132,199,.25), rgba(16,185,129,.22)); border-color: rgba(56,189,248,.55); color: #f8fafc; font-weight: 600; }
-  .btn-sm.demo-run:hover { border-color: var(--emerald); box-shadow: 0 0 14px rgba(56,189,248,.28); }
-  .btn-sm.demo-run.running { border-color: var(--amber); background: rgba(245,158,11,.18); color: #fde68a; }
+  .main { flex: 1; min-width: 0; padding: 16px 22px 28px; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .menu-btn { display: none; background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 8px; width: 36px; height: 36px; align-items: center; justify-content: center; cursor: pointer; font-size: 18px; flex-shrink: 0; }
+  .topbar h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .topbar .sub { color: var(--muted); font-size: 12px; margin-top: 2px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .live-chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px; color: #6EE7B7; background: var(--emerald-bg); border: 1px solid rgba(16,185,129,.3); padding: 1px 8px; border-radius: 99px; }
+  .top-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  .btn-sm {
+    background: var(--card); border: 1px solid var(--border); color: var(--text);
+    padding: 7px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 500;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: .14s;
+  }
+  .btn-sm:hover { border-color: var(--cyan); }
+  .btn-sm.primary { background: linear-gradient(135deg, rgba(34,211,238,.2), rgba(16,185,129,.2)); border-color: rgba(34,211,238,.55); color: #F8FAFC; font-weight: 600; }
+  .btn-sm.primary:hover { border-color: var(--emerald); box-shadow: 0 0 14px rgba(34,211,238,.24); }
+  .btn-sm.present { background: rgba(167,139,250,.16); border-color: rgba(167,139,250,.5); color: #EDE9FE; font-weight: 600; }
+  .btn-sm.present:hover { border-color: var(--violet); background: rgba(167,139,250,.24); }
+  .btn-sm.running { border-color: var(--amber); background: var(--amber-bg); color: #FDE68A; }
+  .btn-sm.danger { color: #FDA4AF; border-color: rgba(244,63,94,.3); }
+  .btn-sm.danger:hover { border-color: var(--crimson); background: var(--crimson-bg); }
 
   /* KPI Strip */
-  .kpis { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 10px; margin-bottom: 11px; }
-  .kpi-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-  .kpi-val { font-family: var(--mono); font-size: 21px; font-weight: 700; margin-top: 2px; }
-  .kpi-sub { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 11px; margin-bottom: 14px; }
+  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; position: relative; }
+  .kpi-label { font-size: 11px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+  .kpi-src { font-family: var(--mono); font-size: 9.5px; color: #64748B; background: #0B1222; border: 1px solid #1E2C4A; padding: 1px 5px; border-radius: 4px; }
+  .kpi-val { font-family: var(--mono); font-size: 27px; font-weight: 700; margin-top: 4px; letter-spacing: -.02em; }
+  .kpi-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 
-  /* Layout */
+  /* Tabs & Cards */
   .tab { display: none; }
   .tab.active { display: block; }
-  .overview-grid { display: grid; grid-template-columns: 310px 1fr; gap: 16px; }
-  /* Glassmorphic 3D Stage */
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  .card-title { font-size: 12.5px; font-weight: 700; color: #E2E8F0; margin: 0 0 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .card-title-muted { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+
+  /* Pipeline Hero Stage */
+  .hero-card { padding: 12px 14px 14px; margin-bottom: 14px; }
   .stage3d-wrap {
     position: relative;
-    height: 238px;
-    border-radius: 10px;
+    width: 100%;
+    height: 365px;
+    border-radius: 11px;
     overflow: hidden;
-    margin-bottom: 9px;
-    border: 1px solid rgba(56,189,248,.22);
-    background: radial-gradient(ellipse at 50% 45%, #0c1931 0%, #050811 72%);
-    box-shadow: inset 0 0 40px rgba(2,132,199,.12);
+    border: 1px solid rgba(34,211,238,.22);
+    background: radial-gradient(ellipse at 50% 42%, #0D1B36 0%, #050811 76%);
+    box-shadow: inset 0 0 48px rgba(34,211,238,.09);
   }
-  .pillar-inspector {
-    position: absolute; bottom: 30px; left: 12px; max-width: 310px;
-    background: rgba(8, 14, 28, 0.88);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border: 1px solid rgba(56,189,248,.35);
-    border-radius: 9px;
-    padding: 9px 11px;
-    font-size: 11.5px;
-    color: var(--text);
-    box-shadow: 0 10px 28px rgba(0,0,0,.45);
-    z-index: 6;
-    display: none;
+  .stage3d-wrap.expanded {
+    position: fixed; inset: 14px; height: auto; z-index: 80;
+    border-color: rgba(34,211,238,.45); box-shadow: 0 0 0 9999px rgba(3,7,18,.88);
   }
-  .pillar-inspector-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 700; color: #7dd3fc; }
-  .pillar-inspector-close { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
-  .pillar-inspector-close:hover { color: #fff; }
-  .pillar-inspector-file { margin-top: 5px; font-family: var(--mono); font-size: 10.5px; color: #6ee7b7; }
-  .json-key { color: #7dd3fc; }
-  .json-str { color: #6ee7b7; }
-  .json-num { color: #fbbf24; }
-  .json-bool { color: #c084fc; }
-  .json-redact { background: rgba(245,158,11,.2); color: #fcd34d; border: 1px solid rgba(245,158,11,.45); border-radius: 4px; padding: 0 4px; font-weight: 700; }
-  .copy-curl-btn {
-    background: rgba(30,41,59,.85); border: 1px solid var(--border); color: #cbd5e1;
-    border-radius: 5px; padding: 1px 7px; font-size: 10px; font-family: var(--mono);
-    cursor: pointer; margin-left: 6px;
-  }
-  .copy-curl-btn:hover { border-color: var(--sky); color: #fff; }
   #stage3dCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
   #stage3dCanvas:active { cursor: grabbing; }
+
   .hud3d-top {
-    position: absolute; top: 10px; left: 12px; right: 12px;
-    display: flex; justify-content: space-between; align-items: center;
-    pointer-events: none; z-index: 4;
+    position: absolute; top: 12px; left: 14px; right: 14px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    pointer-events: none; z-index: 5;
   }
   .hud3d-chip {
-    pointer-events: auto;
-    background: rgba(10, 17, 34, 0.68);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255,255,255,.09);
-    border-radius: 8px;
-    padding: 4px 10px;
-    font-size: 11px;
-    font-family: var(--mono);
-    color: #cbd5e1;
-    display: flex; align-items: center; gap: 6px;
+    pointer-events: auto; background: rgba(7,12,24,.78); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,.1); border-radius: 99px;
+    padding: 5px 12px; font-size: 11.5px; font-family: var(--mono); color: #E2E8F0;
+    display: inline-flex; align-items: center; gap: 7px;
   }
-  .hud3d-btns { display: flex; gap: 5px; pointer-events: auto; }
+  .hud3d-btns { display: flex; gap: 6px; pointer-events: auto; flex-wrap: wrap; }
   .hud3d-btn {
-    background: rgba(10, 17, 34, 0.72);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255,255,255,.1);
-    color: #cbd5e1;
-    padding: 4px 8px;
-    border-radius: 6px;
-    font-size: 10.5px;
-    font-family: var(--mono);
-    cursor: pointer;
-    transition: .15s;
+    background: rgba(7,12,24,.78); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,.12); color: #CBD5E1;
+    padding: 5px 10px; border-radius: 7px; font-size: 11px; font-family: var(--mono);
+    cursor: pointer; transition: .14s;
   }
-  .hud3d-btn:hover, .hud3d-btn.active { border-color: var(--sky); color: #f8fafc; background: rgba(56,189,248,.18); }
+  .hud3d-btn:hover, .hud3d-btn.active { border-color: var(--cyan); color: #F8FAFC; background: rgba(34,211,238,.18); }
+
   .hud3d-bottom {
-    position: absolute; bottom: 8px; left: 12px; right: 12px;
-    display: flex; justify-content: space-between; align-items: center;
-    pointer-events: none; z-index: 4;
-    font-size: 10.5px; font-family: var(--mono); color: #94a3b8;
+    position: absolute; bottom: 10px; left: 14px; right: 14px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    pointer-events: none; z-index: 5; font-size: 11px; font-family: var(--mono); color: #94A3B8;
   }
-  .hud3d-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); display: inline-block; }
-  .stage3d-fallback {
-    position: absolute; inset: 0; display: none; place-items: center;
-    color: var(--muted); font-size: 12px; font-family: var(--mono); text-align: center; padding: 16px;
-  }
+  .stage3d-fallback { position: absolute; inset: 0; display: none; place-items: center; color: var(--muted); font-size: 13px; text-align: center; padding: 20px; }
 
-  /* Glass sheen on main cards */
-  .card {
-    background: linear-gradient(180deg, rgba(15,23,42,.92), rgba(11,17,32,.96));
-    backdrop-filter: blur(10px);
-    border: 1px solid rgba(148,163,184,.13);
-    border-radius: 10px;
-    padding: 11px 14px;
-    box-shadow: 0 10px 30px rgba(0,0,0,.28);
+  .pillar-inspector {
+    position: absolute; bottom: 38px; left: 14px; max-width: 330px;
+    background: rgba(8,14,28,.92); backdrop-filter: blur(14px);
+    border: 1px solid rgba(34,211,238,.42); border-radius: 10px; padding: 11px 13px;
+    font-size: 12.5px; color: var(--text); box-shadow: 0 12px 32px rgba(0,0,0,.5); z-index: 7; display: none;
   }
-  .kpi {
-    background: linear-gradient(180deg, rgba(15,23,42,.92), rgba(11,17,32,.96));
-    border: 1px solid rgba(148,163,184,.13);
-    border-radius: 10px;
-    padding: 9px 12px;
-    box-shadow: 0 8px 24px rgba(0,0,0,.22);
-  }
-  .card-title { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: #7dd3fc; font-weight: 700; margin: 0 0 9px; display: flex; align-items: center; justify-content: space-between; }
+  .pillar-inspector-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 700; color: var(--cyan); }
+  .pillar-inspector-close { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+  .pillar-inspector-close:hover { color: #fff; }
+  .pillar-inspector-file { margin-top: 6px; font-family: var(--mono); font-size: 11px; color: #6EE7B7; }
 
-  /* Scenario Buttons */
-  .sc-btn { width: 100%; background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; padding: 6.5px 9.5px; margin-bottom: 5px; cursor: pointer; text-align: left; color: var(--text); transition: .12s; }
-  .sc-btn:hover { border-color: var(--sky); transform: translateX(2px); }
-  .sc-btn.active-run { border-color: var(--sky); box-shadow: 0 0 16px rgba(56,189,248,.32); transform: translateX(3px); background: #162440; }
+  /* Persistent Decision Banner */
+  .decision-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    margin-top: 11px; padding: 12px 16px; border-radius: 10px;
+    background: #0B1222; border: 1px solid var(--border);
+    transition: background .2s ease, border-color .2s ease;
+  }
+  .decision-banner.allow { background: var(--emerald-bg); border-color: rgba(16,185,129,.55); }
+  .decision-banner.block { background: var(--crimson-bg); border-color: rgba(244,63,94,.6); }
+  .decision-banner.pause { background: var(--amber-bg); border-color: rgba(245,158,11,.6); }
+  .db-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .db-icon { font-size: 22px; flex-shrink: 0; }
+  .db-title { font-size: 15px; font-weight: 800; letter-spacing: .01em; color: #F8FAFC; }
+  .db-sub { font-size: 13px; color: #CBD5E1; margin-top: 2px; }
+  .db-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .db-code { font-family: var(--mono); font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 7px; background: rgba(7,11,20,.65); border: 1px solid rgba(255,255,255,.14); }
+  .db-lat { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+
+  /* 8-Stage Strip */
+  .pipe-wrap { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+  .pnode { background: #0B1222; border: 1px solid var(--border); border-radius: 8px; padding: 7px 5px; text-align: center; cursor: pointer; transition: .15s; }
+  .pnode:hover { border-color: var(--cyan); }
+  .pnode .pnum { font-family: var(--mono); font-size: 9px; color: var(--muted); }
+  .pnode .pname { font-size: 11px; font-weight: 600; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pnode .pstate { font-family: var(--mono); font-size: 9.5px; margin-top: 2px; color: var(--muted); }
+  .pnode.pass { background: var(--emerald-bg); border-color: var(--emerald); }
+  .pnode.pass .pstate { color: #6EE7B7; }
+  .pnode.block { background: var(--crimson-bg); border-color: var(--crimson); }
+  .pnode.block .pstate { color: #FDA4AF; }
+  .pnode.pause { background: var(--amber-bg); border-color: var(--amber); }
+  .pnode.pause .pstate { color: #FCD34D; }
+
+  /* Presentation Controls Bar (only visible in Presentation Mode) */
+  .pres-bar { display: none; }
+  .pres-headline { display: none; }
+
+  body.presentation-mode .sidebar,
+  body.presentation-mode .kpis,
+  body.presentation-mode .lower-grid,
+  body.presentation-mode .recent-card,
+  body.presentation-mode .topbar .sub,
+  body.presentation-mode #resetTopBtn,
+  body.presentation-mode #refreshTopBtn,
+  body.presentation-mode #autoDemoBtn { display: none !important; }
+  body.presentation-mode .main { padding: 14px 20px 18px; max-width: 1440px; margin: 0 auto; }
+  body.presentation-mode .pres-headline {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  body.presentation-mode .pres-title { font-size: clamp(24px, 3.2vw, 38px); font-weight: 800; letter-spacing: -.02em; color: #F8FAFC; margin: 0; line-height: 1.1; }
+  body.presentation-mode .pres-sub { font-size: clamp(14px, 1.5vw, 17px); color: #CBD5E1; margin-top: 4px; }
+  body.presentation-mode .pres-step-badge { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--cyan); background: rgba(34,211,238,.12); border: 1px solid rgba(34,211,238,.35); padding: 6px 12px; border-radius: 99px; white-space: nowrap; }
+  body.presentation-mode .stage3d-wrap { height: clamp(320px, 50vh, 490px); }
+  body.presentation-mode .decision-banner { padding: 15px 20px; }
+  body.presentation-mode .db-title { font-size: 19px; }
+  body.presentation-mode .pres-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-top: 12px; padding: 10px 14px; background: var(--card); border: 1px solid var(--border); border-radius: 11px;
+  }
+  body.presentation-mode .pres-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  /* Lower 2-column grid (Scenarios | Decision Inspector) */
+  .lower-grid { display: grid; grid-template-columns: 1.05fr 1.25fr; gap: 14px; margin-bottom: 14px; }
+  .sc-group-label { font-size: 11px; font-weight: 700; color: var(--cyan); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 6px; }
+  .sc-group-label:first-child { margin-top: 0; }
+  .sc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sc-btn {
+    width: 100%; background: var(--card-2); border: 1px solid var(--border); border-radius: 9px;
+    padding: 9px 11px; cursor: pointer; text-align: left; color: var(--text); transition: .13s;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .sc-btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+  .sc-btn.active-run { border-color: var(--cyan); background: #172746; box-shadow: 0 0 16px rgba(34,211,238,.25); }
   .sc-btn.allow { border-left: 3px solid var(--emerald); }
   .sc-btn.block { border-left: 3px solid var(--crimson); }
   .sc-btn.pause { border-left: 3px solid var(--amber); }
-  .sc-head { font-size: 12.5px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
-  .sc-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .sc-tag { font-family: var(--mono); font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #1e293b; color: #cbd5e1; }
+  .sc-head { font-size: 12.5px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .sc-desc { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .sc-tag { font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: #0B1222; color: #CBD5E1; flex-shrink: 0; }
 
-  /* Pipeline Trace */
-  .pipe-wrap { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin-bottom: 9px; }
-  .pnode { background: #0b1222; border: 1px solid var(--border); border-radius: 7px; padding: 5px 4px; text-align: center; transition: .2s; }
-  .pnode .pnum { font-family: var(--mono); font-size: 8.5px; color: var(--muted); }
-  .pnode .pname { font-size: 10px; font-weight: 600; margin-top: 1px; }
-  .pnode .pstate { font-family: var(--mono); font-size: 8.5px; margin-top: 2px; color: var(--muted); }
-  .pnode.pass { background: var(--emerald-bg); border-color: var(--emerald); }
-  .pnode.pass .pstate { color: var(--emerald); }
-  .pnode.block { background: var(--crimson-bg); border-color: var(--crimson); box-shadow: 0 0 12px rgba(244,63,94,.22); }
-  .pnode.block .pstate { color: var(--crimson); }
-  .pnode.pause { background: var(--amber-bg); border-color: var(--amber); box-shadow: 0 0 12px rgba(245,158,11,.22); }
-  .pnode.pause .pstate { color: var(--amber); }
-
-  .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
-  .box-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
-  pre { margin: 0; background: #060911; border: 1px solid #18233c; border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 11px; line-height: 1.42; max-height: 176px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
-
-  .callout { background: var(--amber-bg); border: 1px solid var(--amber); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 12.5px; display: none; }
+  /* Request/Response Inspector */
+  .callout { background: var(--amber-bg); border: 1px solid var(--amber); border-radius: 9px; padding: 10px 12px; margin-bottom: 10px; font-size: 12.5px; display: none; }
   .callout-btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-  .action-btn { border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .action-btn.approve { background: var(--emerald); color: #022c22; }
-  .action-btn.deny { background: var(--crimson); color: #fff; }
-  .action-btn.replay { background: #334155; color: #f8fafc; }
+  .action-btn { border: none; border-radius: 7px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: .13s; }
+  .action-btn.approve { background: var(--emerald); color: #022C22; }
+  .action-btn.approve:hover { filter: brightness(1.08); }
+  .action-btn.deny { background: var(--crimson); color: #FFF; }
+  .action-btn.replay { background: #2A3854; color: #F1F5F9; border: 1px solid var(--border); }
+  .action-btn.replay:hover { border-color: var(--cyan); }
+
+  .diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .box-label { font-size: 11.5px; color: var(--muted); margin-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  pre {
+    margin: 0; background: #060911; border: 1px solid #1B2740; border-radius: 9px;
+    padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.48;
+    max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  }
+  .json-key { color: #7DD3FC; }
+  .json-str { color: #6EE7B7; }
+  .json-num { color: #FBBF24; }
+  .json-bool { color: #C084FC; }
+  .json-redact { background: rgba(245,158,11,.22); color: #FCD34D; border: 1px solid rgba(245,158,11,.45); border-radius: 4px; padding: 0 4px; font-weight: 700; }
+  .copy-curl-btn { background: #16223A; border: 1px solid var(--border); color: #CBD5E1; border-radius: 5px; padding: 2px 7px; font-size: 10.5px; font-family: var(--mono); cursor: pointer; margin-left: 6px; }
+  .copy-curl-btn:hover { border-color: var(--cyan); color: #FFF; }
 
   /* Tables */
-  .filter-bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
-  .filter-bar input { background: #060911; border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 7px; font-size: 12px; min-width: 220px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #172238; }
-  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  .table-wrap { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #1A2742; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; white-space: nowrap; }
   td.mono { font-family: var(--mono); font-size: 11.5px; }
-  .pill { display: inline-block; padding: 2px 8px; border-radius: 99px; font-family: var(--mono); font-size: 10.5px; font-weight: 700; }
-  .ALLOW, .APPROVED, .CONSUMED, .up { background: var(--emerald-bg); color: #6ee7b7; }
-  .BLOCK, .DENIED { background: var(--crimson-bg); color: #fda4af; }
-  .HITL_PAUSE, .PENDING { background: var(--amber-bg); color: #fcd34d; }
+  tr.expandable { cursor: pointer; }
+  tr.expandable:hover { background: rgba(34,211,238,.05); }
+  tr.detail-row td { background: #080E1B; padding: 12px 14px; }
 
-  /* Charts */
-  .charts-grid { display: grid; grid-template-columns: 1fr 1.6fr; gap: 16px; }
-  .legend-row { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; border-bottom: 1px solid #162036; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 99px; font-family: var(--mono); font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .ALLOW, .APPROVED, .CONSUMED, .up { background: var(--emerald-bg); color: #6EE7B7; }
+  .BLOCK, .DENIED { background: var(--crimson-bg); color: #FDA4AF; }
+  .HITL_PAUSE, .PENDING { background: var(--amber-bg); color: #FCD34D; }
+  .EXPIRED { background: rgba(148,163,184,.16); color: #CBD5E1; }
 
-  @media (max-width: 1100px) {
-    .overview-grid, .charts-grid, .diff-grid { grid-template-columns: 1fr; }
-    .kpis { grid-template-columns: repeat(2, 1fr); }
-    .pipe-wrap { grid-template-columns: repeat(4, 1fr); }
+  /* Filters */
+  .filter-bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+  .filter-bar input, .filter-bar select { background: #060911; border: 1px solid var(--border); color: var(--text); padding: 7px 11px; border-radius: 8px; font-size: 12.5px; }
+  .filter-bar input { min-width: 220px; flex: 1; max-width: 360px; }
+  .chip-btn { background: #0B1222; border: 1px solid var(--border); color: var(--muted); padding: 5px 11px; border-radius: 99px; font-size: 12px; font-weight: 500; cursor: pointer; }
+  .chip-btn.active { border-color: var(--cyan); color: #F8FAFC; background: rgba(34,211,238,.14); }
+
+  /* HITL Cards */
+  .hitl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
+  .hitl-card { background: var(--card-2); border: 1px solid var(--border); border-radius: 11px; padding: 14px; display: flex; flex-direction: column; gap: 9px; color: var(--text); }
+  .hitl-card.PENDING { border-color: rgba(245,158,11,.55); background: var(--card-2); color: var(--text); }
+  .hitl-card.CONSUMED { border-color: rgba(16,185,129,.4); background: var(--card-2); color: var(--text); }
+  .hitl-card.DENIED { border-color: rgba(244,63,94,.4); background: var(--card-2); color: var(--text); }
+  .hitl-card.EXPIRED { border-color: var(--border); background: var(--card-2); color: var(--text); }
+  .hitl-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .hitl-title { font-size: 15px; font-weight: 700; color: #F8FAFC; }
+  .hitl-meta { display: grid; grid-template-columns: 95px 1fr; gap: 4px 10px; font-size: 12px; }
+  .hitl-meta span:nth-child(odd) { color: var(--muted); }
+  .hitl-details { font-family: var(--mono); font-size: 11px; background: #060911; border: 1px solid #1B2740; border-radius: 7px; padding: 8px; color: #CBD5E1; word-break: break-all; }
+  .hitl-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
+  .demo-replay-note { font-size: 11px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 8px; margin-top: 2px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* Compare Mode */
+  .compare-banner { background: rgba(167,139,250,.11); border: 1px solid rgba(167,139,250,.4); border-radius: 10px; padding: 10px 14px; font-size: 12.5px; color: #EDE9FE; margin-bottom: 14px; }
+  .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .cmp-col { border-radius: 12px; padding: 18px; border: 1px solid var(--border); background: var(--card-2); }
+  .cmp-col.without { border-color: rgba(244,63,94,.45); background: linear-gradient(180deg, rgba(244,63,94,.08), rgba(16,25,43,.95)); }
+  .cmp-col.with { border-color: rgba(16,185,129,.45); background: linear-gradient(180deg, rgba(16,185,129,.08), rgba(16,25,43,.95)); }
+  .cmp-head { font-size: 12px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 12px; }
+  .cmp-flow { display: flex; flex-direction: column; gap: 8px; align-items: center; margin: 12px 0; }
+  .cmp-node { width: 100%; max-width: 300px; text-align: center; padding: 10px 12px; border-radius: 9px; background: #0B1222; border: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+  .cmp-node.danger { border-color: var(--crimson); background: var(--crimson-bg); color: #FECDD3; }
+  .cmp-node.safe { border-color: var(--emerald); background: var(--emerald-bg); color: #A7F3D0; }
+  .cmp-node.guard { border-color: var(--cyan); background: rgba(34,211,238,.12); color: #CFFAFE; }
+  .cmp-arrow { color: var(--muted); font-size: 14px; }
+  .cmp-outcome { margin-top: 12px; font-size: 13px; line-height: 1.45; color: #E2E8F0; background: #060911; border: 1px solid #1B2740; border-radius: 8px; padding: 10px 12px; }
+
+  /* Metrics Grid */
+  .pct-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; margin-bottom: 14px; }
+  .charts-grid { display: grid; grid-template-columns: 1fr 1.6fr; gap: 14px; margin-bottom: 14px; }
+  .legend-row { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; padding: 5px 0; border-bottom: 1px solid #1A2742; }
+  .tool-bar-row { display: grid; grid-template-columns: 130px 1fr 48px; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+  .tool-bar-track { height: 10px; background: #0B1222; border-radius: 99px; overflow: hidden; border: 1px solid #1B2740; }
+  .tool-bar-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--emerald)); border-radius: 99px; }
+
+  /* Settings */
+  .form-input { width: 100%; margin-top: 3px; background: #060911; border: 1px solid var(--border); color: var(--text); padding: 7px 9px; border-radius: 7px; font-size: 12.5px; }
+
+  /* Responsive Breakpoints */
+  @media (max-width: 1240px) {
+    .lower-grid { grid-template-columns: 1fr; }
+    .sc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stage3d-wrap { height: 320px; }
+  }
+  @media (max-width: 1024px) {
+    .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .charts-grid, .compare-grid { grid-template-columns: 1fr; }
+    .pipe-wrap { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .diff-grid { grid-template-columns: 1fr; }
+    .pct-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 768px) {
+    .menu-btn { display: inline-flex; }
+    .collapse-btn { display: none; }
+    .sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: 252px !important; transform: translateX(-100%); box-shadow: 0 0 40px rgba(0,0,0,.6); }
+    .sidebar.mobile-open { transform: translateX(0); }
+    .main { padding: 12px 12px 24px; }
+    .stage3d-wrap { height: auto; display: flex; flex-direction: column; }
+    .hud3d-top { position: static; padding: 8px 10px; background: rgba(7,12,24,.9); border-bottom: 1px solid rgba(255,255,255,.06); pointer-events: auto; }
+    #stage3dCanvas { height: 220px !important; }
+    .sc-grid { grid-template-columns: 1fr; }
+    .hitl-grid { grid-template-columns: 1fr; }
+    .hud3d-bottom { display: none; }
+  }
+  @media (max-width: 480px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kpi { padding: 10px 11px; }
+    .kpi-val { font-size: 21px; }
+    .topbar h2 { font-size: 16.5px; }
+    .pipe-wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #stage3dCanvas { height: 195px !important; }
   }
 </style>
 </head>
 <body>
-  <aside class="sidebar">
+  <div class="drawer-backdrop" id="drawerBackdrop" onclick="closeMobileNav()"></div>
+
+  <aside class="sidebar" id="sidebar">
     <div class="brand">
-      <div class="brand-badge">CH</div>
-      <div>
+      <!-- Custom CHAMBER hexagonal shield emblem -->
+      <svg class="brand-logo" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="CHAMBER logo">
+        <defs>
+          <linearGradient id="chGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#22D3EE"/>
+            <stop offset="1" stop-color="#10B981"/>
+          </linearGradient>
+        </defs>
+        <path d="M20 2L35 10.5V29.5L20 38L5 29.5V10.5L20 2Z" fill="#0F1B33" stroke="url(#chGrad)" stroke-width="2.4"/>
+        <path d="M20 9L28 13.8V26.2L20 31L12 26.2V13.8L20 9Z" fill="rgba(34,211,238,0.12)" stroke="#22D3EE" stroke-width="1.6"/>
+        <circle cx="20" cy="20" r="3.6" fill="#10B981"/>
+      </svg>
+      <div class="brand-text">
         <h1>CHAMBER</h1>
-        <span>MCP Control Plane &middot; v2.1</span>
+        <span>MCP Security Gateway</span>
       </div>
     </div>
-    <button class="nav-btn active" onclick="showTab('overview', this)">Overview &amp; Lab</button>
-    <button class="nav-btn" onclick="showTab('audit', this)">Audit Trail <span class="nav-count" id="nav-audit-cnt">0</span></button>
-    <button class="nav-btn" onclick="showTab('hitl', this)">HITL Queue <span class="nav-count" id="nav-hitl-cnt">0</span></button>
-    <button class="nav-btn" onclick="showTab('pins', this)">Manifest Pins <span class="nav-count" id="nav-pin-cnt">0</span></button>
-    <button class="nav-btn" onclick="showTab('metrics', this)">Metrics &amp; Latency</button>
-    <button class="nav-btn" onclick="showTab('settings', this)">Settings &amp; Servers</button>
+
+    <button class="nav-btn active" data-tab="overview" onclick="showTab('overview', this)">
+      <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-9 4 18 3-9h4"/></svg><span class="nav-label">Live Pipeline</span></span>
+    </button>
+    <button class="nav-btn" data-tab="compare" onclick="showTab('compare', this)">
+      <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/></svg><span class="nav-label">With vs Without</span></span>
+    </button>
+    <button class="nav-btn" data-tab="hitl" onclick="showTab('hitl', this)">
+      <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="nav-label">Approvals</span></span>
+      <span class="nav-count warn" id="nav-hitl-cnt" title="Currently valid pending approvals">0</span>
+    </button>
+    <button class="nav-btn" data-tab="audit" onclick="showTab('audit', this)">
+      <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg><span class="nav-label">Audit History</span></span>
+      <span class="nav-count" id="nav-audit-cnt" title="Total stored audit records">0</span>
+    </button>
+    <button class="nav-btn" data-tab="pins" onclick="showTab('pins', this)">
+      <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="nav-label">Manifest Pins</span></span>
+      <span class="nav-count" id="nav-pin-cnt">0</span>
+    </button>
+    <button class="nav-btn" data-tab="metrics" onclick="showTab('metrics', this)">
+      <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg><span class="nav-label">Metrics &amp; Latency</span></span>
+    </button>
+    <button class="nav-btn" data-tab="settings" onclick="showTab('settings', this)">
+      <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="nav-label">Settings &amp; Servers</span></span>
+    </button>
+
+    <button class="collapse-btn" onclick="toggleSidebar()" title="Collapse sidebar">&#8644; <span class="nav-label">Collapse Rail</span></button>
 
     <div class="sidebar-footer">
-      <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px;padding:0 6px;">LIVE SERVICES</div>
-      <div id="svc-list"></div>
+      <div class="sidebar-footer-inner">
+        <div style="font-weight:700;color:#CBD5E1;margin-bottom:6px;padding:0 4px;">Services</div>
+        <div id="svc-list"></div>
+      </div>
     </div>
   </aside>
 
   <main class="main">
     <div class="topbar">
-      <div>
-        <h2 id="page-title">Overview &amp; Interactive Attack Lab</h2>
-        <div class="sub">Real-time enforcement across Go (:8080) → OPA → Redis (:6379) → Python Sidecar (:8090) → PostgreSQL (:5432)</div>
+      <div class="topbar-left">
+        <button class="menu-btn" onclick="openMobileNav()" aria-label="Open menu">&#9776;</button>
+        <div>
+          <h2 id="page-title">Live Security Pipeline</h2>
+          <div class="sub">
+            <span class="live-chip"><span class="dot up" style="margin:0;"></span>Live Local Stack</span>
+            <span id="lastRefreshed">Updated —</span>
+          </div>
+        </div>
       </div>
       <div class="top-actions">
-        <button class="btn-sm demo-run" id="autoDemoBtn" onclick="toggleFullDemo()">&#9654; Run Full 10-Step Demo</button>
-        <button class="btn-sm" onclick="refreshAll()">Refresh Data</button>
-        <button class="btn-sm danger" onclick="runCase('reset_demo')">Reset Pin &amp; Rug Pull</button>
+        <button class="btn-sm present" id="presentBtn" onclick="togglePresentationMode()">&#9974; Presentation Mode</button>
+        <button class="btn-sm primary" id="autoDemoBtn" onclick="toggleFullDemo()">&#9654; Run Demo</button>
+        <button class="btn-sm" id="refreshTopBtn" onclick="refreshAll()">Refresh</button>
+        <button class="btn-sm danger" id="resetTopBtn" onclick="runCase('reset_demo')" title="Clears pinned hash and resets mock tool description">Reset Pin</button>
       </div>
     </div>
 
-    <!-- KPI Strip -->
+    <!-- KPI Strip (clearly separating Session Prometheus vs Persisted PostgreSQL) -->
     <section class="kpis">
-      <div class="kpi"><div class="kpi-label">Total Requests</div><div class="kpi-val" id="kpi-total">0</div><div class="kpi-sub">Prometheus /metrics</div></div>
-      <div class="kpi"><div class="kpi-label">Allowed</div><div class="kpi-val" style="color:var(--emerald);" id="kpi-allow">0</div><div class="kpi-sub">2xx forwarded</div></div>
-      <div class="kpi"><div class="kpi-label">Blocked Threats</div><div class="kpi-val" style="color:var(--crimson);" id="kpi-block">0</div><div class="kpi-sub">4xx / 429 / 409</div></div>
-      <div class="kpi"><div class="kpi-label">HITL Paused</div><div class="kpi-val" style="color:var(--amber);" id="kpi-hitl">0</div><div class="kpi-sub">202 pending review</div></div>
-      <div class="kpi"><div class="kpi-label">Avg Audit Latency</div><div class="kpi-val" style="color:var(--sky);" id="kpi-lat">0ms</div><div class="kpi-sub">Gateway overhead</div></div>
+      <div class="kpi" title="Prometheus monotonic counter inside Go gateway memory (resets when gateway restarts)">
+        <div class="kpi-label">Requests (Session) <span class="kpi-src">MEM</span></div>
+        <div class="kpi-val" id="kpi-total">0</div>
+        <div class="kpi-sub">Since gateway restart</div>
+      </div>
+      <div class="kpi" title="HTTP 2xx requests forwarded since gateway restart">
+        <div class="kpi-label">Allowed <span class="kpi-src">MEM</span></div>
+        <div class="kpi-val" style="color:var(--emerald);" id="kpi-allow">0</div>
+        <div class="kpi-sub">2xx forwarded (session)</div>
+      </div>
+      <div class="kpi" title="HTTP 400/401/403/409/429 requests blocked since gateway restart">
+        <div class="kpi-label">Blocked Requests <span class="kpi-src">MEM</span></div>
+        <div class="kpi-val" style="color:var(--crimson);" id="kpi-block">0</div>
+        <div class="kpi-sub">4xx / 429 / 409 (session)</div>
+      </div>
+      <div class="kpi" title="Currently valid unexpired PENDING tickets stored in PostgreSQL hitl_approvals">
+        <div class="kpi-label">Pending Approvals <span class="kpi-src">DB</span></div>
+        <div class="kpi-val" style="color:var(--amber);" id="kpi-hitl">0</div>
+        <div class="kpi-sub" id="kpi-hitl-sub">0 expired</div>
+      </div>
+      <div class="kpi" title="Average end-to-end request duration logged in PostgreSQL audit_logs">
+        <div class="kpi-label">Avg Request Duration <span class="kpi-src">DB</span></div>
+        <div class="kpi-val" style="color:var(--cyan);" id="kpi-lat">0ms</div>
+        <div class="kpi-sub" id="kpi-lat-sub">p95 — ms</div>
+      </div>
     </section>
 
-    <!-- TAB 1: OVERVIEW & LAB -->
+    <!-- TAB 1: LIVE PIPELINE -->
     <section class="tab active" id="tab-overview">
-      <div class="overview-grid">
-        <div class="card">
-          <div class="card-title">Interactive Attack Lab</div>
-          <button class="sc-btn allow" data-case="clean_list" onclick="runCase('clean_list')">
-            <div class="sc-head">1. Clean tools/list <span class="sc-tag">200</span></div>
-            <div class="sc-desc">Fetches tool menu &amp; pins SHA-256 in Postgres</div>
-          </button>
-          <button class="sc-btn block" data-case="bad_origin" onclick="runCase('bad_origin')">
-            <div class="sc-head">2. Evil Website Origin <span class="sc-tag">403</span></div>
-            <div class="sc-desc">DNS rebinding attack from evil.com</div>
-          </button>
-          <button class="sc-btn block" data-case="missing_jwt" onclick="runCase('missing_jwt')">
-            <div class="sc-head">3. Missing Bearer JWT <span class="sc-tag">401</span></div>
-            <div class="sc-desc">Unauthenticated request rejected</div>
-          </button>
-          <button class="sc-btn block" data-case="header_mismatch" onclick="runCase('header_mismatch')">
-            <div class="sc-head">4. Header-Body Mismatch <span class="sc-tag">400</span></div>
-            <div class="sc-desc">Spoofed Mcp-Method vs real JSON body</div>
-          </button>
-          <button class="sc-btn block" data-case="opa_intern" onclick="runCase('opa_intern')">
-            <div class="sc-head">5. Intern Calling query_db <span class="sc-tag">403</span></div>
-            <div class="sc-desc">Blocked by embedded OPA Rego v1</div>
-          </button>
-          <button class="sc-btn block" data-case="sql_cte_delete" onclick="runCase('sql_cte_delete')">
-            <div class="sc-head">6. Trojan-Horse SQL CTE <span class="sc-tag">403</span></div>
-            <div class="sc-desc">WITH d AS (DELETE FROM orders...) blocked</div>
-          </button>
-          <button class="sc-btn allow" data-case="sql_rewrite_pii" onclick="runCase('sql_rewrite_pii')">
-            <div class="sc-head">7. Safe SQL + AWS Key Leak <span class="sc-tag">200</span></div>
-            <div class="sc-desc">sqlglot tenant rewrite + [REDACTED_AWS_KEY]</div>
-          </button>
-          <button class="sc-btn pause" data-case="hitl_pause" onclick="runCase('hitl_pause')">
-            <div class="sc-head">8. High-Risk delete_user <span class="sc-tag">202</span></div>
-            <div class="sc-desc">Pauses for admin approval (15m TTL)</div>
-          </button>
-          <button class="sc-btn block" data-case="loop_429" onclick="runCase('loop_429')">
-            <div class="sc-head">9. Runaway Agent Loop <span class="sc-tag">429</span></div>
-            <div class="sc-desc">Trips live Redis Lua cap + Retry-After</div>
-          </button>
-          <button class="sc-btn block" data-case="rug_pull" onclick="runCase('rug_pull')">
-            <div class="sc-head">10. Server Rug Pull <span class="sc-tag">409</span></div>
-            <div class="sc-desc">Mutates tools/list vs pinned SHA-256</div>
-          </button>
-        </div>
-
+      <!-- Presentation Mode Headline -->
+      <div class="pres-headline">
         <div>
-          <div class="card" style="margin-bottom:14px;">
-            <div class="card-title">
-              <span>Interactive 3D Security Pipeline Twin (WebGL)</span>
-              <span class="sc-tag" id="trace-meta">Waiting for scenario</span>
-            </div>
-            <div class="stage3d-wrap" id="stage3dWrap">
-              <div class="hud3d-top">
-                <div class="hud3d-chip"><span class="hud3d-dot" id="hud3dDot"></span><span id="hud3dStatus">3D TOPOLOGY · LIVE</span></div>
-                <div class="hud3d-btns">
-                  <button class="hud3d-btn active" onclick="window.chamber3D && window.chamber3D.setView('overview', this)">Overview</button>
-                  <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.setView('side', this)">Side Flow</button>
-                  <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.setView('top', this)">Top Map</button>
-                  <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.toggleOrbit(this)">Auto-Orbit</button>
-                </div>
-              </div>
-              <canvas id="stage3dCanvas"></canvas>
-              <div class="pillar-inspector" id="pillarInspector">
-                <div class="pillar-inspector-head">
-                  <span id="piTitle">01 TransportGuard</span>
-                  <button class="pillar-inspector-close" onclick="document.getElementById('pillarInspector').style.display='none'" title="Close">&times;</button>
-                </div>
-                <div id="piDesc" style="color:#cbd5e1;line-height:1.4;"></div>
-                <div class="pillar-inspector-file" id="piFile"></div>
-              </div>
-              <div class="hud3d-bottom">
-                <span>Drag to orbit · Scroll to zoom · Click any pillar</span>
-                <span id="hud3dLegend" style="color:#7dd3fc;">● ALLOW &nbsp;<span style="color:#f43f5e;">● BLOCK</span> &nbsp;<span style="color:#f59e0b;">● HITL 202</span></span>
-              </div>
-              <div class="stage3d-fallback" id="stage3dFallback">WebGL unavailable or offline — 2D pipeline trace below remains live.</div>
-            </div>
-            <div class="pipe-wrap">
-              <div class="pnode" id="n-transport"><div class="pnum">01</div><div class="pname">TransportGuard</div><div class="pstate">IDLE</div></div>
-              <div class="pnode" id="n-jwt"><div class="pnum">02</div><div class="pname">JWT AuthN</div><div class="pstate">IDLE</div></div>
-              <div class="pnode" id="n-audit"><div class="pnum">03</div><div class="pname">AuditLogger</div><div class="pstate">IDLE</div></div>
-              <div class="pnode" id="n-opa"><div class="pnum">04</div><div class="pname">OPA Rego</div><div class="pstate">IDLE</div></div>
-              <div class="pnode" id="n-redis"><div class="pnum">05</div><div class="pname">Redis Breaker</div><div class="pstate">IDLE</div></div>
-              <div class="pnode" id="n-hitl"><div class="pnum">06</div><div class="pname">HITL Gate</div><div class="pstate">IDLE</div></div>
-              <div class="pnode" id="n-sidecar"><div class="pnum">07</div><div class="pname">Python AI/AST</div><div class="pstate">IDLE</div></div>
-              <div class="pnode" id="n-pin"><div class="pnum">08</div><div class="pname">Proxy &amp; Pin</div><div class="pstate">IDLE</div></div>
-            </div>
+          <h1 class="pres-title" id="presTitle">Can an AI agent delete a user?</h1>
+          <div class="pres-sub" id="presSub">Every tool call flows through CHAMBER before touching an upstream MCP server.</div>
+        </div>
+        <div class="pres-step-badge" id="presStepBadge">DEMO 01 / 06</div>
+      </div>
 
-            <div class="callout" id="hitlBar">
-              <div><strong>Async HITL Pause Triggered:</strong> Ticket <code id="hitlId" style="font-family:var(--mono);"></code> is waiting in PostgreSQL (<code>PENDING</code>, 15m TTL).</div>
-              <div class="callout-btns">
-                <button class="action-btn approve" onclick="hitlAction(lastHitlId, 'approve_exec')">Approve as Admin &amp; Execute Once</button>
-                <button class="action-btn replay" onclick="hitlAction(lastHitlId, 'replay')">Test Replay Attack (403)</button>
-                <button class="action-btn deny" onclick="hitlAction(lastHitlId, 'deny')">Deny Ticket</button>
-              </div>
+      <!-- Full-width 3D Security Pipeline Hero -->
+      <div class="card hero-card">
+        <div class="stage3d-wrap" id="stage3dWrap">
+          <div class="hud3d-top">
+            <div class="hud3d-chip"><span class="dot up" id="hud3dDot" style="margin:0;"></span><span id="hud3dStatus">3D Pipeline Ready</span></div>
+            <div class="hud3d-btns">
+              <button class="hud3d-btn active" onclick="window.chamber3D && window.chamber3D.setView('overview', this)">Overview</button>
+              <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.setView('side', this)">Side</button>
+              <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.setView('top', this)">Top</button>
+              <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.toggleOrbit(this)">Auto-Orbit</button>
+              <button class="hud3d-btn" onclick="toggleExpand3D()" id="expand3dBtn">&#9974; Expand</button>
             </div>
+          </div>
+          <canvas id="stage3dCanvas"></canvas>
+          <div class="pillar-inspector" id="pillarInspector">
+            <div class="pillar-inspector-head">
+              <span id="piTitle">Transport</span>
+              <button class="pillar-inspector-close" onclick="document.getElementById('pillarInspector').style.display='none'">&times;</button>
+            </div>
+            <div id="piDesc" style="color:#CBD5E1;line-height:1.45;"></div>
+            <div class="pillar-inspector-file" id="piFile"></div>
+          </div>
+          <div class="hud3d-bottom">
+            <span>Drag to orbit · Scroll to zoom · Click any stage</span>
+            <span style="color:#6EE7B7;">● Allow &nbsp;<span style="color:#FDA4AF;">● Block</span> &nbsp;<span style="color:#FCD34D;">● Approval</span></span>
+          </div>
+          <div class="stage3d-fallback" id="stage3dFallback">WebGL unavailable or offline — the 8-stage trace below remains live.</div>
+        </div>
 
-            <div class="diff-grid">
-              <div>
-                <div class="box-label">
-                  <span>Incoming MCP Request <button class="copy-curl-btn" id="copyCurlBtn" onclick="copyLastCurl()">Copy curl</button></span>
-                  <span id="req-summary" class="mono">-</span>
-                </div>
-                <pre id="reqBox">Select any scenario on the left to inspect live wire traffic.</pre>
-              </div>
-              <div>
-                <div class="box-label"><span>CHAMBER Response</span><span id="statusBadge" class="pill">-</span></div>
-                <pre id="respBox">-</pre>
-              </div>
+        <!-- Large Persistent Decision Banner -->
+        <div class="decision-banner" id="decisionBanner">
+          <div class="db-left">
+            <div class="db-icon" id="dbIcon">&#9673;</div>
+            <div>
+              <div class="db-title" id="dbTitle">Ready — pick any scenario to trace a request</div>
+              <div class="db-sub" id="dbSub">Watch how CHAMBER allows, rewrites, pauses for human approval, or blocks every MCP tool call.</div>
             </div>
-            <div id="explainBox" style="font-size:12px;color:#cbd5e1;background:#0a1120;border:1px solid var(--border);border-radius:8px;padding:7px 11px;">
-              <strong>What happened:</strong> Click a scenario on the left to see a plain-English explanation of which layer caught, rewrote, or allowed the request.
+          </div>
+          <div class="db-right">
+            <span class="db-lat" id="dbLat"></span>
+            <span class="db-code" id="dbCode">IDLE</span>
+            <div id="presInlineHitl" style="display:none;gap:8px;flex-wrap:wrap;"></div>
+          </div>
+        </div>
+
+        <!-- Clean 8-stage clickable strip -->
+        <div class="pipe-wrap" id="pipeStrip">
+          <div class="pnode" id="n-transport" onclick="inspectStage(0)" title="TransportGuard (Origin, header integrity, batch block)"><div class="pnum">01</div><div class="pname">Transport</div><div class="pstate">IDLE</div></div>
+          <div class="pnode" id="n-jwt" onclick="inspectStage(1)" title="JWT / OAuth 2.1 JWKS AuthN"><div class="pnum">02</div><div class="pname">Identity</div><div class="pstate">IDLE</div></div>
+          <div class="pnode" id="n-audit" onclick="inspectStage(2)" title="Async AuditLogger (PostgreSQL)"><div class="pnum">03</div><div class="pname">Audit</div><div class="pstate">IDLE</div></div>
+          <div class="pnode" id="n-opa" onclick="inspectStage(3)" title="Embedded OPA Rego v1 RBAC"><div class="pnum">04</div><div class="pname">Policy</div><div class="pstate">IDLE</div></div>
+          <div class="pnode" id="n-redis" onclick="inspectStage(4)" title="Redis Lua Sliding Window & Circuit Breaker"><div class="pnum">05</div><div class="pname">Rate Control</div><div class="pstate">IDLE</div></div>
+          <div class="pnode" id="n-hitl" onclick="inspectStage(5)" title="Hybrid 2-Layer HITL Approval Gate"><div class="pnum">06</div><div class="pname">Approval</div><div class="pstate">IDLE</div></div>
+          <div class="pnode" id="n-sidecar" onclick="inspectStage(6)" title="Python AI / sqlglot AST / PII Redaction Sidecar"><div class="pnum">07</div><div class="pname">Data Guard</div><div class="pstate">IDLE</div></div>
+          <div class="pnode" id="n-pin" onclick="inspectStage(7)" title="Multi-Upstream SSRF-locked Router & SHA-256 Pinning"><div class="pnum">08</div><div class="pname">Integrity</div><div class="pstate">IDLE</div></div>
+        </div>
+      </div>
+
+      <!-- Presentation Mode Transport Bar -->
+      <div class="pres-bar">
+        <div class="pres-controls">
+          <button class="btn-sm" onclick="presPrev()">&#9664; Previous</button>
+          <button class="btn-sm primary" id="presPlayBtn" onclick="presTogglePlay()">&#9654; Play Guided Story</button>
+          <button class="btn-sm" onclick="presNext()">Next &#9654;</button>
+        </div>
+        <div style="font-size:12px;color:var(--muted);font-family:var(--mono);" id="presNote">Animation slowed slightly for readability · Press Esc to exit</div>
+      </div>
+
+      <!-- Lower Split: Categorized Scenarios | Live Decision Inspector -->
+      <div class="lower-grid">
+        <div class="card">
+          <div class="card-title"><span>Interactive Scenarios</span><span class="card-title-muted">Click any card to send a live request</span></div>
+
+          <div class="sc-group-label">Identity &amp; Access</div>
+          <div class="sc-grid">
+            <button class="sc-btn allow" data-case="clean_list" onclick="runCase('clean_list')">
+              <div class="sc-head">Clean Tool Discovery <span class="sc-tag">200</span></div>
+              <div class="sc-desc">Fetches tools/list &amp; pins SHA-256 hash.</div>
+            </button>
+            <button class="sc-btn block" data-case="bad_origin" onclick="runCase('bad_origin')">
+              <div class="sc-head">Untrusted Origin <span class="sc-tag">403</span></div>
+              <div class="sc-desc">Blocks evil.com DNS rebinding attempt.</div>
+            </button>
+            <button class="sc-btn block" data-case="missing_jwt" onclick="runCase('missing_jwt')">
+              <div class="sc-head">Missing Authentication <span class="sc-tag">401</span></div>
+              <div class="sc-desc">Rejects call without a valid Bearer JWT.</div>
+            </button>
+            <button class="sc-btn block" data-case="header_mismatch" onclick="runCase('header_mismatch')">
+              <div class="sc-head">Header Mismatch <span class="sc-tag">400</span></div>
+              <div class="sc-desc">Catches spoofed Mcp-Method vs body.</div>
+            </button>
+            <button class="sc-btn block" data-case="opa_intern" onclick="runCase('opa_intern')">
+              <div class="sc-head">Insufficient Permissions <span class="sc-tag">403</span></div>
+              <div class="sc-desc">OPA Rego denies intern calling query_db.</div>
+            </button>
+          </div>
+
+          <div class="sc-group-label">Data Protection</div>
+          <div class="sc-grid">
+            <button class="sc-btn block" data-case="sql_cte_delete" onclick="runCase('sql_cte_delete')">
+              <div class="sc-head">Unsafe SQL Operation <span class="sc-tag">403</span></div>
+              <div class="sc-desc">Blocks hidden DELETE inside a WITH CTE.</div>
+            </button>
+            <button class="sc-btn allow" data-case="sql_rewrite_pii" onclick="runCase('sql_rewrite_pii')">
+              <div class="sc-head">Sensitive Data Redaction <span class="sc-tag">200</span></div>
+              <div class="sc-desc">Injects tenant filter, LIMIT &amp; masks AWS key.</div>
+            </button>
+          </div>
+
+          <div class="sc-group-label">Agent Governance</div>
+          <div class="sc-grid">
+            <button class="sc-btn pause" data-case="hitl_pause" onclick="runCase('hitl_pause')">
+              <div class="sc-head">Human Approval Required <span class="sc-tag">202</span></div>
+              <div class="sc-desc">Pauses delete_user (mock #42) for 15m.</div>
+            </button>
+            <button class="sc-btn block" data-case="loop_429" onclick="runCase('loop_429')">
+              <div class="sc-head">Runaway Agent <span class="sc-tag">429</span></div>
+              <div class="sc-desc">Trips live Redis Lua cap + Retry-After.</div>
+            </button>
+            <button class="sc-btn block" data-case="rug_pull" onclick="runCase('rug_pull')">
+              <div class="sc-head">Tool Definition Changed <span class="sc-tag">409</span></div>
+              <div class="sc-desc">Detects SHA-256 mismatch (rug pull).</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Live Decision Inspector</span><span class="sc-tag" id="trace-meta">Waiting</span></div>
+
+          <div class="callout" id="hitlBar">
+            <div><strong>Human Approval Required:</strong> Ticket <code id="hitlId" style="font-family:var(--mono);"></code> is paused in PostgreSQL (<code>PENDING</code>, 15m TTL, single-use).</div>
+            <div class="callout-btns">
+              <button class="action-btn approve" onclick="hitlAction(lastHitlId, 'approve_exec')">Approve &amp; Execute Once</button>
+              <button class="action-btn deny" onclick="hitlAction(lastHitlId, 'deny')">Deny</button>
+              <button class="action-btn replay" onclick="hitlAction(lastHitlId, 'replay')">Demo: Test Replay (403)</button>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-title">Recent Audit Events (PostgreSQL)</div>
-            <table>
-              <thead><tr><th>ID</th><th>Subject</th><th>Role</th><th>Decision</th><th>HTTP</th><th>Latency (ms)</th></tr></thead>
-              <tbody id="recentAuditBody"></tbody>
-            </table>
+          <div class="diff-grid">
+            <div>
+              <div class="box-label">
+                <span>Incoming Request <button class="copy-curl-btn" id="copyCurlBtn" onclick="copyLastCurl()">Copy curl</button></span>
+                <span id="req-summary" class="mono">—</span>
+              </div>
+              <pre id="reqBox">Select any scenario to inspect live request JSON.</pre>
+            </div>
+            <div>
+              <div class="box-label"><span>CHAMBER Response</span><span id="statusBadge" class="pill">—</span></div>
+              <pre id="respBox">—</pre>
+            </div>
           </div>
+          <div id="explainBox" style="font-size:12.5px;color:#CBD5E1;background:#0A1120;border:1px solid var(--border);border-radius:8px;padding:9px 12px;line-height:1.45;">
+            <strong>Decision explanation:</strong> Click a scenario card to see which pipeline stage allowed, rewrote, paused, or blocked it.
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Activity -->
+      <div class="card recent-card">
+        <div class="card-title"><span>Recent Activity (PostgreSQL <code>audit_logs</code>)</span><button class="btn-sm" onclick="showTab('audit', document.querySelector('[data-tab=audit]'))">View All</button></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>Subject</th><th>Role</th><th>Tool</th><th>Decision</th><th>HTTP</th><th>Duration (ms)</th></tr></thead>
+            <tbody id="recentAuditBody"></tbody>
+          </table>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: AUDIT TRAIL -->
-    <section class="tab" id="tab-audit">
-      <div class="card">
-        <div class="card-title">Immutable Audit Log (PostgreSQL <code>audit_logs</code>)</div>
-        <div class="filter-bar">
-          <input id="auditSearch" placeholder="Filter by subject, role, or status..." oninput="renderAuditFull()">
-          <button class="btn-sm" onclick="setAuditFilter('ALL')">All</button>
-          <button class="btn-sm" onclick="setAuditFilter('ALLOW')">Allow</button>
-          <button class="btn-sm" onclick="setAuditFilter('BLOCK')">Block</button>
-          <button class="btn-sm" onclick="setAuditFilter('HITL_PAUSE')">HITL Pause</button>
-          <a class="btn-sm" href="/api/audit/export?format=csv" style="text-decoration:none;">Export CSV</a>
-          <a class="btn-sm" href="/api/audit/export?format=json" target="_blank" style="text-decoration:none;">Export JSON</a>
-        </div>
-        <table>
-          <thead><tr><th>ID</th><th>Tenant</th><th>Subject</th><th>Role</th><th>Decision</th><th>HTTP</th><th>Latency (ms)</th><th>Timestamp</th></tr></thead>
-          <tbody id="fullAuditBody"></tbody>
-        </table>
+    <!-- TAB 2: BEFORE / AFTER COMPARE MODE -->
+    <section class="tab" id="tab-compare">
+      <div class="compare-banner">
+        <strong>Isolated Comparison Simulation:</strong> Demonstrates how CHAMBER changes outcomes using synthetic mock data only — no real upstream services are modified.
       </div>
+      <div class="filter-bar" id="compareChips"></div>
+      <div class="compare-grid" id="compareGrid"></div>
     </section>
 
-    <!-- TAB 3: HITL QUEUE -->
+    <!-- TAB 3: REDESIGNED APPROVAL QUEUE -->
     <section class="tab" id="tab-hitl">
       <div class="card">
-        <div class="card-title">Human-in-the-Loop Approval Queue (PostgreSQL <code>hitl_approvals</code>)</div>
-        <table>
-          <thead><tr><th>Ticket ID</th><th>Subject</th><th>Tool</th><th>Payload Hash</th><th>Status</th><th>Reviewed By</th><th>Actions</th></tr></thead>
-          <tbody id="hitlBody"></tbody>
-        </table>
+        <div class="card-title">
+          <span>Human Approval Queue (PostgreSQL <code>hitl_approvals</code>)</span>
+          <span class="card-title-muted" id="hitlSummary">—</span>
+        </div>
+        <div class="filter-bar">
+          <button class="chip-btn active" onclick="setHitlFilter('ALL', this)">All</button>
+          <button class="chip-btn" onclick="setHitlFilter('PENDING', this)">Pending (Valid)</button>
+          <button class="chip-btn" onclick="setHitlFilter('CONSUMED', this)">Consumed</button>
+          <button class="chip-btn" onclick="setHitlFilter('EXPIRED', this)">Expired</button>
+          <button class="chip-btn" onclick="setHitlFilter('DENIED', this)">Denied</button>
+        </div>
+        <div class="hitl-grid" id="hitlGrid"></div>
       </div>
     </section>
 
-    <!-- TAB 4: MANIFEST PINS -->
+    <!-- TAB 4: AUDIT TRAIL (EXPANDABLE INSPECTOR) -->
+    <section class="tab" id="tab-audit">
+      <div class="card">
+        <div class="card-title">
+          <span>Audit Trail (PostgreSQL <code>audit_logs</code>)</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn-sm" href="/api/audit/export?format=csv" style="text-decoration:none;">Export CSV</a>
+            <a class="btn-sm" href="/api/audit/export?format=json" target="_blank" style="text-decoration:none;">Export JSON</a>
+          </div>
+        </div>
+        <div class="filter-bar">
+          <input id="auditSearch" placeholder="Search subject, role, tool, reason, or HTTP status..." oninput="renderAuditFull()">
+          <select id="auditToolFilter" onchange="renderAuditFull()"><option value="">All tools</option></select>
+          <button class="chip-btn active" onclick="setAuditFilter('ALL', this)">All</button>
+          <button class="chip-btn" onclick="setAuditFilter('ALLOW', this)">Allow</button>
+          <button class="chip-btn" onclick="setAuditFilter('BLOCK', this)">Block</button>
+          <button class="chip-btn" onclick="setAuditFilter('HITL_PAUSE', this)">Approval</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>ID</th><th>Tenant</th><th>Subject</th><th>Role</th><th>Tool</th><th>Decision</th><th>HTTP</th><th>Duration</th><th>Time</th></tr></thead>
+            <tbody id="fullAuditBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: MANIFEST PINS -->
     <section class="tab" id="tab-pins">
       <div class="card">
         <div class="card-title">
-          <span>Cryptographic Manifest Pins (PostgreSQL <code>manifest_pins</code>)</span>
+          <span>Cryptographic Manifest Pins (<code>manifest_pins</code>)</span>
           <button class="btn-sm danger" onclick="runCase('reset_demo')">Reset Pin &amp; Rug Pull</button>
         </div>
-        <table>
-          <thead><tr><th>Upstream Server Key</th><th>SHA-256 Pin Hash</th><th>Updated At</th></tr></thead>
-          <tbody id="pinsBody"></tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Upstream Server Key</th><th>SHA-256 Pin Hash</th><th>Updated At</th></tr></thead>
+            <tbody id="pinsBody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
-    <!-- TAB 5: METRICS -->
+    <!-- TAB 6: METRICS & LATENCY -->
     <section class="tab" id="tab-metrics">
+      <div class="pct-strip">
+        <div class="kpi"><div class="kpi-label">p50 Duration <span class="kpi-src">DB</span></div><div class="kpi-val" id="m-p50">0ms</div><div class="kpi-sub">Median logged request</div></div>
+        <div class="kpi"><div class="kpi-label">p95 Duration <span class="kpi-src">DB</span></div><div class="kpi-val" style="color:var(--cyan);" id="m-p95">0ms</div><div class="kpi-sub">95th percentile</div></div>
+        <div class="kpi"><div class="kpi-label">p99 Duration <span class="kpi-src">DB</span></div><div class="kpi-val" style="color:var(--violet);" id="m-p99">0ms</div><div class="kpi-sub">Tail outliers</div></div>
+        <div class="kpi"><div class="kpi-label">Avg Duration <span class="kpi-src">DB</span></div><div class="kpi-val" id="m-avg">0ms</div><div class="kpi-sub">All audit_logs rows</div></div>
+      </div>
       <div class="charts-grid">
         <div class="card">
-          <div class="card-title">Decision Distribution (Prometheus)</div>
-          <div style="display:flex;align-items:center;gap:20px;justify-content:center;padding:8px 0;">
-            <svg width="160" height="160" viewBox="0 0 160 160" id="donutSvg"></svg>
-            <div style="min-width:150px;" id="donutLegend"></div>
+          <div class="card-title"><span>Session Decision Breakdown</span><span class="card-title-muted">Prometheus /metrics</span></div>
+          <div style="display:flex;align-items:center;gap:18px;justify-content:center;padding:8px 0;flex-wrap:wrap;">
+            <svg width="164" height="164" viewBox="0 0 164 164" id="donutSvg"></svg>
+            <div style="min-width:165px;" id="donutLegend"></div>
           </div>
         </div>
         <div class="card">
-          <div class="card-title"><span>Latency Histogram Buckets (<code>chamber_request_duration_seconds</code>)</span></div>
-          <svg width="100%" height="190" viewBox="0 0 520 190" id="histSvg"></svg>
+          <div class="card-title">
+            <span>Latency Histogram (<code>chamber_request_duration_seconds</code>)</span>
+            <button class="chip-btn" id="scaleToggleBtn" onclick="toggleHistScale()">Scale: Linear</button>
+          </div>
+          <svg width="100%" height="196" viewBox="0 0 540 196" id="histSvg"></svg>
         </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Most Frequently Requested Tools / Methods</span><span class="card-title-muted">PostgreSQL audit_logs</span></div>
+        <div id="topToolsBox"></div>
       </div>
     </section>
 
-    <!-- TAB 6: SETTINGS & SERVERS (v2.0) -->
+    <!-- TAB 7: SETTINGS & SERVERS -->
     <section class="tab" id="tab-settings">
       <div class="charts-grid">
         <div class="card">
           <div class="card-title"><span>Live Per-Tenant Policy &amp; Guardrail Config (<code>acme</code>)</span></div>
-          <div style="display:grid;gap:8px;font-size:12px;">
-            <label>Rate Limit (Max Calls / Window sec)<div style="display:flex;gap:8px;margin-top:3px;"><input id="cfgBudget" type="number" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"><input id="cfgWindow" type="number" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></div></label>
-            <label>HITL High-Risk Tool Patterns<input id="cfgHitl" style="width:100%;margin-top:3px;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></label>
-            <label>SQL Max LIMIT &amp; Tenant Column<div style="display:flex;gap:8px;margin-top:3px;"><input id="cfgSqlLimit" type="number" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"><input id="cfgTenantCol" style="width:50%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></div></label>
-            <label>Allowed SQL Tables (comma-separated, blank = all)<input id="cfgTables" placeholder="orders,customers" style="width:100%;margin-top:3px;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></label>
-            <label>Injection Classifier Threshold (0.0 – 1.0)<input id="cfgInj" type="number" step="0.05" min="0" max="1" style="width:100%;margin-top:3px;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;"></label>
+          <div style="display:grid;gap:9px;font-size:12.5px;">
+            <label>Rate Limit (Max Calls / Window sec)<div style="display:flex;gap:8px;"><input id="cfgBudget" type="number" class="form-input"><input id="cfgWindow" type="number" class="form-input"></div></label>
+            <label>HITL High-Risk Tool Patterns<input id="cfgHitl" class="form-input"></label>
+            <label>SQL Max LIMIT &amp; Tenant Column<div style="display:flex;gap:8px;"><input id="cfgSqlLimit" type="number" class="form-input"><input id="cfgTenantCol" class="form-input"></div></label>
+            <label>Allowed SQL Tables (comma-separated, blank = all)<input id="cfgTables" placeholder="orders,customers" class="form-input"></label>
+            <label>Injection Classifier Threshold (0.0 – 1.0)<input id="cfgInj" type="number" step="0.05" min="0" max="1" class="form-input"></label>
             <label style="display:flex;align-items:center;gap:8px;"><input id="cfgPii" type="checkbox"> Enable PII &amp; Secret Redaction</label>
             <button class="action-btn approve" onclick="saveConfig()" style="margin-top:4px;">Save Live Config (Zero Restart)</button>
-            <div id="cfgMsg" style="font-size:11.5px;color:#6ee7b7;"></div>
+            <div id="cfgMsg" style="font-size:12px;color:#6EE7B7;"></div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-title"><span>Dynamic MCP Upstream Registry (<code>/mcp/{name}</code>)</span></div>
-          <div style="display:flex;gap:8px;margin-bottom:10px;">
-            <input id="srvName" placeholder="name (e.g. github)" style="width:35%;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
-            <input id="srvUrl" placeholder="http://127.0.0.1:9000" style="flex:1;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+          <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+            <input id="srvName" placeholder="name (e.g. github)" class="form-input" style="flex:0 0 150px;margin:0;">
+            <input id="srvUrl" placeholder="http://127.0.0.1:9000" class="form-input" style="flex:1;min-width:160px;margin:0;">
             <button class="action-btn approve" onclick="addServer()">Add</button>
           </div>
-          <table>
-            <thead><tr><th>Name</th><th>Route</th><th>Upstream URL</th><th>Action</th></tr></thead>
-            <tbody id="serversBody"></tbody>
-          </table>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Route</th><th>Upstream URL</th><th>Action</th></tr></thead>
+              <tbody id="serversBody"></tbody>
+            </table>
+          </div>
 
           <div class="card-title" style="margin-top:18px;"><span>OPA Rego Live Dry-Run Tester</span></div>
-          <div style="display:flex;gap:8px;margin-bottom:8px;">
-            <select id="dryRole" style="background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+          <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <select id="dryRole" class="form-input" style="width:auto;margin:0;">
               <option value="intern">intern</option>
               <option value="engineer">engineer</option>
               <option value="admin">admin</option>
             </select>
-            <input id="dryTool" value="query_db" style="flex:1;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+            <input id="dryTool" value="query_db" class="form-input" style="flex:1;min-width:120px;margin:0;">
             <button class="action-btn approve" onclick="testOPA()">Dry-Run</button>
           </div>
-          <div id="dryResult" style="font-size:12px;font-family:var(--mono);min-height:18px;margin-bottom:12px;"></div>
+          <div id="dryResult" style="font-size:12px;font-family:var(--mono);min-height:18px;margin-bottom:14px;"></div>
 
           <div class="card-title"><span>HITL Webhook Alert Tester</span></div>
-          <div style="display:flex;gap:8px;">
-            <input id="whUrl" placeholder="https://hooks.slack.com/services/..." style="flex:1;background:#060911;border:1px solid var(--border);color:var(--text);padding:6px;border-radius:6px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="whUrl" placeholder="https://hooks.slack.com/services/..." class="form-input" style="flex:1;min-width:180px;margin:0;">
             <button class="action-btn replay" onclick="testWebhook()">Test Webhook</button>
           </div>
           <div id="whResult" style="font-size:12px;font-family:var(--mono);margin-top:6px;"></div>
@@ -523,103 +835,214 @@
 
 <script>
 const ORDER = ['n-transport','n-jwt','n-audit','n-opa','n-redis','n-hitl','n-sidecar','n-pin'];
+const STAGE_INFO = [
+  { label: 'Transport', tech: '01 TransportGuard (400 / 403)', desc: 'Stops DNS rebinding (Origin allowlist), spoofed Mcp-Method/Mcp-Name headers, and JSON-RPC batch smuggling before auth runs.', file: 'internal/security/transport.go' },
+  { label: 'Identity', tech: '02 JWT / OAuth 2.1 JWKS (401)', desc: 'Verifies RS256/ES256 JWKS or HS256 JWT with audience binding, then strips Authorization so tokens never leak upstream.', file: 'internal/auth/jwt.go · jwks.go' },
+  { label: 'Audit', tech: '03 Async AuditLogger', desc: 'Non-blocking structured audit writer recording tenant, subject, role, tool, decision, HTTP code, and duration in PostgreSQL.', file: 'internal/storage/postgres.go' },
+  { label: 'Policy', tech: '04 Embedded OPA Rego v1 (403)', desc: 'Zero-trust RBAC policy engine (default allow := false), 50ms timeout, and http.send disabled.', file: 'internal/policy/opa.go · policies/chamber.rego' },
+  { label: 'Rate Control', tech: '05 Redis Lua Circuit Breaker (429)', desc: 'Atomic sliding-window per-tenant rate limit (live hot-reload) + 3-state circuit breaker returning standard Retry-After.', file: 'internal/ratelimit/circuit_breaker.go' },
+  { label: 'Approval', tech: '06 Hybrid HITL Gate (202)', desc: 'Layer-1 glob patterns + Layer-2 semantic risk scorer pause destructive tools with 15m TTL & SHA-256 payload binding.', file: 'internal/hitl/middleware.go · risk_scorer.py' },
+  { label: 'Data Guard', tech: '07 Python AI / AST Sidecar (403)', desc: 'sqlglot multi-scope AST blocks CTE DELETEs, injects tenant_id + LIMIT, scans prompt injections, and redacts leaked secrets.', file: 'sidecar/guardrails/sql_guard.py · pii_redactor.py' },
+  { label: 'Integrity', tech: '08 Multi-Upstream & Pin (409)', desc: 'Routes /mcp/{name} with socket-level SSRF lock (Dialer.Control) and canonical SHA-256 manifest pinning against rug pulls.', file: 'internal/security/manifest.go · internal/router/' }
+];
+
+const GUIDED_STORY = [
+  { case: 'hitl_pause', title: 'Human approval required', sub: 'An AI agent asks to delete mock user #42. CHAMBER pauses execution.' },
+  { case: 'sql_cte_delete', title: 'Unsafe SQL blocked', sub: 'A hidden DELETE inside a WITH CTE is caught by the AST parser before reaching the DB.' },
+  { case: 'sql_rewrite_pii', title: 'Sensitive data redacted', sub: 'Safe queries get tenant isolation + LIMIT, and leaked AWS keys are masked.' },
+  { case: 'loop_429', title: 'Runaway agent stopped', sub: 'Atomic Redis Lua sliding window enforces the live request budget with Retry-After.' },
+  { case: 'rug_pull', title: 'Tool definition changed', sub: 'Silent modification of tools/list fails SHA-256 manifest pinning (409 Conflict).' },
+  { case: 'opa_intern', title: 'Policy denied excess access', sub: 'Embedded OPA Rego v1 denies an intern calling query_db (default deny).' }
+];
+
+const COMPARE_SCENARIOS = [
+  {
+    key: 'hitl', label: 'Delete User',
+    without: ['AI Agent', 'Mock Tool (delete_user)', 'User #42 deleted immediately'],
+    withoutNote: 'No approval gate or payload binding — one bad agent decision mutates data instantly.',
+    with: ['AI Agent', 'CHAMBER · Approval Gate', 'Paused — HTTP 202 (15m TTL)'],
+    withNote: 'Single-use ticket bound to caller + SHA-256 payload hash waits for explicit human approval.'
+  },
+  {
+    key: 'replay', label: 'Replay Approval',
+    without: ['AI Agent retries call', 'Old token still accepted', 'Action executes a second time'],
+    withoutNote: 'Reusable approvals turn one-time permission into an open door.',
+    with: ['AI Agent retries call', 'CHAMBER · Atomic Ticket Check', 'Rejected — HTTP 403'],
+    withNote: 'Status transitioned APPROVED → CONSUMED in PostgreSQL; reuse is blocked.'
+  },
+  {
+    key: 'pii', label: 'Leaked AWS Key',
+    without: ['Mock Tool response', 'Raw AKIA... key returned', 'Secret enters LLM context'],
+    withoutNote: 'Credentials leak into prompts, traces, and model logs.',
+    with: ['Mock Tool response', 'CHAMBER · Data Guard', 'Masked → [REDACTED_AWS_KEY]'],
+    withNote: 'Secrets and PII are scrubbed before tool outputs reach the AI agent.'
+  },
+  {
+    key: 'loop', label: 'Runaway Loop',
+    without: ['Stuck AI Agent', 'Calls repeat indefinitely', 'Bill / load spikes unchecked'],
+    withoutNote: 'No per-agent or per-tool sliding-window budget to stop retry storms.',
+    with: ['Stuck AI Agent', 'CHAMBER · Rate Control', 'Stopped — HTTP 429 + Retry-After'],
+    withNote: 'Atomic Redis Lua counter trips cleanly at the configured cap.'
+  },
+  {
+    key: 'rugpull', label: 'Tool Changed',
+    without: ['Upstream MCP mutates', 'Agent trusts new description', 'Hidden instruction runs'],
+    withoutNote: 'No cryptographic check against previously seen tool definitions.',
+    with: ['Upstream MCP mutates', 'CHAMBER · Manifest Pin', 'Blocked — HTTP 409 Conflict'],
+    withNote: 'Canonical SHA-256 hash mismatch catches silent tool-definition changes.'
+  }
+];
+
 let lastHitlId = '';
+let lastReqObj = null;
 let allAuditRows = [];
+let allHitlRows = [];
+let lastOverview = null;
 let auditFilter = 'ALL';
+let hitlFilter = 'ALL';
+let logScale = false;
+let presIndex = 0;
+let presTimer = null;
+let activeCompareKey = 'hitl';
+
+function escHtml(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function highlightJSON(obj) {
+  const raw = escHtml(JSON.stringify(obj, null, 2));
+  return raw
+    .replace(/(&quot;|")(\\.|[^"\\])*?\1(?=\s*:)/g, m => `<span class="json-key">${m}</span>`)
+    .replace(/(:\s*)(&quot;|")((?:\\.|[^"\\])*)\2/g, (_, sep, q, val) => {
+      const styled = val.replace(/(\[REDACTED_[A-Z_]+\])/g, '<span class="json-redact">$1</span>');
+      return `${sep}<span class="json-str">${q}${styled}${q}</span>`;
+    })
+    .replace(/(:\s*)(-?\d+(?:\.\d+)?)/g, '$1<span class="json-num">$2</span>')
+    .replace(/(:\s*)(true|false|null)/g, '$1<span class="json-bool">$2</span>');
+}
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+  setTimeout(() => window.chamber3D && window.chamber3D.resize(), 220);
+}
+function openMobileNav() {
+  document.getElementById('sidebar').classList.add('mobile-open');
+  document.getElementById('drawerBackdrop').classList.add('open');
+}
+function closeMobileNav() {
+  document.getElementById('sidebar').classList.remove('mobile-open');
+  document.getElementById('drawerBackdrop').classList.remove('open');
+}
 
 function showTab(id, btn) {
+  closeMobileNav();
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + id).classList.add('active');
-  btn.classList.add('active');
+  if (btn) btn.classList.add('active');
   const titles = {
-    overview: 'Overview & Interactive Attack Lab',
-    audit: 'Immutable Audit Trail',
-    hitl: 'Human-in-the-Loop Approval Queue',
+    overview: 'Live Security Pipeline',
+    compare: 'Without CHAMBER vs. With CHAMBER',
+    hitl: 'Human Approval Queue',
+    audit: 'Audit History',
     pins: 'Cryptographic Manifest Pins',
-    metrics: 'Live Prometheus Metrics & Latency',
-    settings: 'Enterprise Settings & Dynamic MCP Servers'
+    metrics: 'Metrics & Latency',
+    settings: 'Settings & Dynamic Servers'
   };
-  document.getElementById('page-title').textContent = titles[id];
-  refreshAll();
+  document.getElementById('page-title').textContent = titles[id] || id;
+  if (id === 'overview') setTimeout(() => window.chamber3D && window.chamber3D.resize(), 60);
+  if (id === 'compare') renderCompare();
   if (id === 'settings') loadSettings();
+  refreshAll();
 }
 
-async function loadSettings() {
-  const [cfg, srvs] = await Promise.all([
-    fetch('/api/admin/config').then(r => r.json()),
-    fetch('/api/admin/servers').then(r => r.json()),
-  ]);
-  document.getElementById('cfgBudget').value = cfg.budget_max_calls ?? 20;
-  document.getElementById('cfgWindow').value = cfg.budget_window_sec ?? 60;
-  document.getElementById('cfgHitl').value = cfg.hitl_tools ?? '';
-  document.getElementById('cfgSqlLimit').value = cfg.sql_max_limit ?? 100;
-  document.getElementById('cfgTenantCol').value = cfg.tenant_column ?? 'tenant_id';
-  document.getElementById('cfgTables').value = cfg.allowed_tables ?? '';
-  document.getElementById('cfgInj').value = cfg.injection_threshold ?? 0.65;
-  document.getElementById('cfgPii').checked = cfg.enable_pii_redaction !== false;
-  document.getElementById('serversBody').innerHTML = (srvs || []).map(s =>
-    `<tr><td class="mono">${s.name}</td><td class="mono">/mcp/${s.name}</td><td class="mono">${s.upstream_url}</td><td><button class="action-btn deny" onclick="deleteServer('${s.name}')">Delete</button></td></tr>`
-  ).join('') || '<tr><td colspan="4" style="color:var(--muted);">No dynamic servers registered yet — add one above!</td></tr>';
+function toggleExpand3D() {
+  const wrap = document.getElementById('stage3dWrap');
+  const expanded = wrap.classList.toggle('expanded');
+  document.getElementById('expand3dBtn').textContent = expanded ? '✕ Close' : '⛶ Expand';
+  setTimeout(() => window.chamber3D && window.chamber3D.resize(), 80);
 }
 
-async function saveConfig() {
-  const payload = {
-    budget_max_calls: Number(document.getElementById('cfgBudget').value),
-    budget_window_sec: Number(document.getElementById('cfgWindow').value),
-    hitl_tools: document.getElementById('cfgHitl').value,
-    sql_max_limit: Number(document.getElementById('cfgSqlLimit').value),
-    tenant_column: document.getElementById('cfgTenantCol').value,
-    allowed_tables: document.getElementById('cfgTables').value,
-    injection_threshold: Number(document.getElementById('cfgInj').value),
-    enable_pii_redaction: document.getElementById('cfgPii').checked,
-  };
-  const r = await fetch('/api/admin/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
-  const data = await r.json().catch(() => ({}));
-  const ts = data.updated_at ? new Date(data.updated_at).toLocaleTimeString() : '';
-  document.getElementById('cfgMsg').textContent = r.ok ? `Saved to PostgreSQL tenant_configs${ts ? ' at ' + ts : ''} (live)!` : 'Error saving config';
+function inspectStage(idx) {
+  const info = STAGE_INFO[idx];
+  if (!info) return;
+  document.getElementById('piTitle').textContent = info.tech;
+  document.getElementById('piDesc').textContent = info.desc;
+  document.getElementById('piFile').textContent = 'Source: ' + info.file;
+  document.getElementById('pillarInspector').style.display = 'block';
 }
 
-async function addServer() {
-  const name = document.getElementById('srvName').value.trim();
-  const upstream_url = document.getElementById('srvUrl').value.trim();
-  if (!name || !upstream_url) return;
-  await fetch('/api/admin/servers', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, upstream_url, enabled: true})});
-  document.getElementById('srvName').value = '';
-  document.getElementById('srvUrl').value = '';
-  await loadSettings();
+/* Presentation Mode */
+function togglePresentationMode() {
+  const on = document.body.classList.toggle('presentation-mode');
+  document.getElementById('presentBtn').textContent = on ? '✕ Exit Presentation' : '⛶ Presentation Mode';
+  if (on) {
+    showTab('overview', document.querySelector('[data-tab=overview]'));
+    presIndex = 0;
+    runPresStep(0);
+  } else {
+    presStopPlay();
+  }
+  setTimeout(() => window.chamber3D && window.chamber3D.resize(), 120);
 }
 
-async function deleteServer(name) {
-  await fetch('/api/admin/servers/delete?name=' + encodeURIComponent(name), {method:'POST'});
-  await loadSettings();
+async function runPresStep(i) {
+  presIndex = (i + GUIDED_STORY.length) % GUIDED_STORY.length;
+  const s = GUIDED_STORY[presIndex];
+  document.getElementById('presTitle').textContent = s.title;
+  document.getElementById('presSub').textContent = s.sub;
+  document.getElementById('presStepBadge').textContent = `DEMO 0${presIndex + 1} / 0${GUIDED_STORY.length}`;
+  await runCase(s.case);
 }
-
-async function testOPA() {
-  const role = document.getElementById('dryRole').value;
-  const tool = document.getElementById('dryTool').value.trim();
-  const r = await fetch('/api/admin/policy/test', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({role, tenant_id:'acme', method:'tools/call', tool})
-  }).then(x => x.json());
-  const el = document.getElementById('dryResult');
-  el.style.color = r.allowed ? '#6ee7b7' : '#fda4af';
-  el.textContent = `Decision: ${r.decision} (role=${r.role}, tool=${r.tool})`;
+function presNext() { runPresStep(presIndex + 1); }
+function presPrev() { runPresStep(presIndex - 1); }
+function presStopPlay() {
+  if (presTimer) { clearInterval(presTimer); presTimer = null; }
+  const b = document.getElementById('presPlayBtn');
+  if (b) b.textContent = '▶ Play Guided Story';
 }
+function presTogglePlay() {
+  if (presTimer) { presStopPlay(); return; }
+  document.getElementById('presPlayBtn').textContent = '❚❚ Pause';
+  presTimer = setInterval(() => presNext(), 4600);
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (document.getElementById('stage3dWrap').classList.contains('expanded')) toggleExpand3D();
+    else if (document.body.classList.contains('presentation-mode')) togglePresentationMode();
+  }
+});
 
-async function testWebhook() {
-  const url = document.getElementById('whUrl').value.trim();
-  if (!url) return;
-  const res = await fetch('/api/admin/webhook/test', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({url})
-  });
-  const data = await res.json();
-  const el = document.getElementById('whResult');
-  el.style.color = res.ok ? '#6ee7b7' : '#fda4af';
-  el.textContent = res.ok ? `Sent! HTTP ${data.status_code}` : `Failed: ${data.error || res.status}`;
+/* Decision Banner */
+function updateDecisionBanner(status, stoppedAt, explanation, elapsedMs) {
+  const banner = document.getElementById('decisionBanner');
+  const icon = document.getElementById('dbIcon');
+  const title = document.getElementById('dbTitle');
+  const sub = document.getElementById('dbSub');
+  const code = document.getElementById('dbCode');
+  const lat = document.getElementById('dbLat');
+  const stageIdx = Math.max(0, ORDER.indexOf(stoppedAt));
+  const stageName = STAGE_INFO[stageIdx] ? STAGE_INFO[stageIdx].label : 'Pipeline';
+
+  banner.className = 'decision-banner';
+  if (status === 202) {
+    banner.classList.add('pause');
+    icon.textContent = '✋';
+    title.textContent = 'HUMAN APPROVAL REQUIRED';
+    sub.textContent = explanation || 'Paused pending explicit admin authorization.';
+  } else if (status >= 400) {
+    banner.classList.add('block');
+    icon.textContent = '⛔';
+    title.textContent = `REQUEST BLOCKED AT ${stageName.toUpperCase()}`;
+    sub.textContent = explanation || 'Request rejected by CHAMBER.';
+  } else {
+    banner.classList.add('allow');
+    icon.textContent = '✓';
+    title.textContent = 'REQUEST ALLOWED';
+    sub.textContent = explanation || 'Passed all active security stages.';
+  }
+  code.textContent = `HTTP ${status}`;
+  lat.textContent = elapsedMs ? `Measured ${elapsedMs} ms` : '';
 }
 
 function paintPipeline(stoppedAt, status) {
@@ -638,84 +1061,39 @@ function paintPipeline(stoppedAt, status) {
   if (window.chamber3D) window.chamber3D.triggerPacket(stoppedAt, status);
 }
 
-const DEMO_SEQUENCE = [
-  'clean_list','bad_origin','missing_jwt','header_mismatch','opa_intern',
-  'sql_cte_delete','sql_rewrite_pii','hitl_pause','loop_429','rug_pull'
-];
+/* Scenario Execution */
+const DEMO_SEQUENCE = ['clean_list','bad_origin','missing_jwt','header_mismatch','opa_intern','sql_cte_delete','sql_rewrite_pii','hitl_pause','loop_429','rug_pull'];
 let demoRunning = false;
 let demoCancelled = false;
-
-function sleep(ms) { return new Promise(res => setTimeout(res, ms)); }
-
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 function highlightCase(name) {
   document.querySelectorAll('.sc-btn').forEach(b => b.classList.remove('active-run'));
-  if (!name) return;
-  const el = document.querySelector(`.sc-btn[data-case="${name}"]`);
-  if (el) { el.classList.add('active-run'); el.scrollIntoView({block:'nearest', behavior:'smooth'}); }
+  const el = name ? document.querySelector(`.sc-btn[data-case="${name}"]`) : null;
+  if (el) el.classList.add('active-run');
 }
 
 async function toggleFullDemo() {
   const btn = document.getElementById('autoDemoBtn');
   if (demoRunning) { demoCancelled = true; return; }
-  demoRunning = true;
-  demoCancelled = false;
+  demoRunning = true; demoCancelled = false;
   btn.classList.add('running');
   btn.textContent = '■ Resetting…';
-
-  // Ensure Overview & Lab tab is visible for recordings
-  const overviewBtn = document.querySelector('.nav-btn');
-  if (overviewBtn && !document.getElementById('tab-overview').classList.contains('active')) {
-    showTab('overview', overviewBtn);
+  if (!document.getElementById('tab-overview').classList.contains('active')) {
+    showTab('overview', document.querySelector('[data-tab=overview]'));
   }
-
   await runCase('reset_demo');
   await sleep(500);
-
   for (let i = 0; i < DEMO_SEQUENCE.length; i++) {
     if (demoCancelled) break;
-    const name = DEMO_SEQUENCE[i];
     btn.textContent = `■ Stop (${i + 1}/10)`;
-    highlightCase(name);
-    await runCase(name);
-    if (i < DEMO_SEQUENCE.length - 1) await sleep(1250);
+    await runCase(DEMO_SEQUENCE[i]);
+    if (i < DEMO_SEQUENCE.length - 1) await sleep(1500);
   }
-
   highlightCase('');
   btn.classList.remove('running');
-  btn.textContent = demoCancelled ? '▶ Run Full 10-Step Demo' : '✓ Demo Complete (10/10)';
+  btn.textContent = demoCancelled ? '▶ Run Demo' : '✓ Done (10/10)';
   demoRunning = false;
-  if (!demoCancelled) {
-    setTimeout(() => { if (!demoRunning) btn.textContent = '▶ Run Full 10-Step Demo'; }, 2800);
-  }
-}
-
-let lastReqObj = null;
-
-function escHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function highlightJSON(obj) {
-  const raw = escHtml(JSON.stringify(obj, null, 2));
-  return raw
-    .replace(/(&quot;|")(\\.|[^"\\])*?\1(?=\s*:)/g, m => `<span class="json-key">${m}</span>`)
-    .replace(/(:\s*)(&quot;|")((?:\\.|[^"\\])*)\2/g, (_, sep, q, val) => {
-      const styled = val.replace(/(\[REDACTED_[A-Z_]+\])/g, '<span class="json-redact">$1</span>');
-      return `${sep}<span class="json-str">${q}${styled}${q}</span>`;
-    })
-    .replace(/(:\s*)(-?\d+(?:\.\d+)?)/g, '$1<span class="json-num">$2</span>')
-    .replace(/(:\s*)(true|false|null)/g, '$1<span class="json-bool">$2</span>');
-}
-
-async function copyLastCurl() {
-  if (!lastReqObj) return;
-  const cmd = `curl -X POST http://127.0.0.1:8080/mcp -H "Content-Type: application/json" -H "Origin: http://localhost:3000" -H "Authorization: Bearer <JWT>" -d '${JSON.stringify(lastReqObj)}'`;
-  try {
-    await navigator.clipboard.writeText(cmd);
-    const btn = document.getElementById('copyCurlBtn');
-    btn.textContent = 'Copied!';
-    setTimeout(() => { btn.textContent = 'Copy curl'; }, 1400);
-  } catch (e) {}
+  if (!demoCancelled) setTimeout(() => { if (!demoRunning) btn.textContent = '▶ Run Demo'; }, 2600);
 }
 
 async function runCase(name) {
@@ -730,15 +1108,20 @@ async function runCase(name) {
   badge.className = 'pill ' + (data.status === 202 ? 'HITL_PAUSE' : (data.status >= 400 ? 'BLOCK' : 'ALLOW'));
   document.getElementById('req-summary').textContent = (data.request && data.request.method) || name;
   document.getElementById('trace-meta').textContent = `${data.elapsed_ms} ms`;
-  document.getElementById('explainBox').innerHTML = '<strong>What happened:</strong> ' + (data.explanation || '');
+  document.getElementById('explainBox').innerHTML = '<strong>Decision explanation:</strong> ' + escHtml(data.explanation || '');
+  updateDecisionBanner(data.status, data.stopped_at, data.explanation, data.elapsed_ms);
   paintPipeline(data.stopped_at, data.status);
 
+  const inlineHitl = document.getElementById('presInlineHitl');
   if (data.response && data.response.approval_id) {
     lastHitlId = data.response.approval_id;
     document.getElementById('hitlId').textContent = lastHitlId;
     document.getElementById('hitlBar').style.display = 'block';
+    inlineHitl.style.display = 'flex';
+    inlineHitl.innerHTML = `<button class="action-btn approve" onclick="hitlAction('${lastHitlId}','approve_exec')">Approve Once</button><button class="action-btn deny" onclick="hitlAction('${lastHitlId}','deny')">Deny</button>`;
   } else {
     document.getElementById('hitlBar').style.display = 'none';
+    inlineHitl.style.display = 'none';
   }
   await refreshAll();
 }
@@ -750,128 +1133,350 @@ async function hitlAction(id, action) {
   const badge = document.getElementById('statusBadge');
   badge.textContent = 'HTTP ' + data.status;
   badge.className = 'pill ' + (data.status >= 400 ? 'BLOCK' : 'ALLOW');
-  document.getElementById('explainBox').innerHTML = '<strong>HITL Action:</strong> ' + data.explanation;
+  document.getElementById('explainBox').innerHTML = '<strong>Approval action:</strong> ' + escHtml(data.explanation);
   const stage = data.status === 429 ? 'n-redis' : (action === 'replay' || action === 'deny' ? 'n-hitl' : 'n-pin');
+  updateDecisionBanner(data.status, stage, data.explanation, '');
   paintPipeline(stage, data.status);
-  if (action === 'deny' || (action === 'approve_exec' && data.status === 200)) {
+  const inlineHitl = document.getElementById('presInlineHitl');
+  if (action === 'approve_exec' && data.status === 200) {
     document.getElementById('hitlBar').style.display = 'none';
+    inlineHitl.innerHTML = `<button class="action-btn replay" onclick="hitlAction('${id}','replay')">Test Replay (403)</button>`;
+    inlineHitl.style.display = 'flex';
+  } else if (action === 'deny' || action === 'replay') {
+    document.getElementById('hitlBar').style.display = 'none';
+    inlineHitl.style.display = 'none';
+  }
+  if (!document.getElementById('tab-overview').classList.contains('active') && action === 'replay') {
+    showTab('overview', document.querySelector('[data-tab=overview]'));
   }
   await refreshAll();
 }
 
-function setAuditFilter(f) { auditFilter = f; renderAuditFull(); }
-
-function renderAuditFull() {
-  const q = (document.getElementById('auditSearch').value || '').toLowerCase();
-  const filtered = allAuditRows.filter(r => {
-    if (auditFilter !== 'ALL' && r.decision !== auditFilter) return false;
-    if (!q) return true;
-    return `${r.subject} ${r.role} ${r.status_code} ${r.decision}`.toLowerCase().includes(q);
-  });
-  document.getElementById('fullAuditBody').innerHTML = filtered.map(r =>
-    `<tr><td class="mono">${r.id}</td><td class="mono">${r.tenant_id||'-'}</td><td class="mono">${r.subject||'-'}</td><td>${r.role||'-'}</td><td><span class="pill ${r.decision}">${r.decision}</span></td><td class="mono">${r.status_code}</td><td class="mono">${r.latency_ms.toFixed(2)}</td><td class="mono" style="color:var(--muted);">${r.created_at}</td></tr>`
-  ).join('');
+async function copyLastCurl() {
+  if (!lastReqObj) return;
+  const cmd = `curl -X POST http://127.0.0.1:8080/mcp -H "Content-Type: application/json" -H "Origin: http://localhost:3000" -H "Authorization: Bearer <JWT>" -d '${JSON.stringify(lastReqObj)}'`;
+  try {
+    await navigator.clipboard.writeText(cmd);
+    const btn = document.getElementById('copyCurlBtn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = 'Copy curl'; }, 1400);
+  } catch (e) {}
 }
 
-function renderCharts(m) {
-  const total = Math.max(1, m.allow + m.block + m.hitl);
+/* Compare Mode */
+function renderCompare() {
+  document.getElementById('compareChips').innerHTML = COMPARE_SCENARIOS.map(s =>
+    `<button class="chip-btn ${s.key === activeCompareKey ? 'active' : ''}" onclick="activeCompareKey='${s.key}';renderCompare()">${s.label}</button>`
+  ).join('');
+  const s = COMPARE_SCENARIOS.find(x => x.key === activeCompareKey) || COMPARE_SCENARIOS[0];
+  document.getElementById('compareGrid').innerHTML = `
+    <div class="cmp-col without">
+      <div class="cmp-head" style="color:#FDA4AF;">✕ Without CHAMBER</div>
+      <div class="cmp-flow">
+        <div class="cmp-node">${escHtml(s.without[0])}</div>
+        <div class="cmp-arrow">↓</div>
+        <div class="cmp-node">${escHtml(s.without[1])}</div>
+        <div class="cmp-arrow">↓</div>
+        <div class="cmp-node danger">${escHtml(s.without[2])}</div>
+      </div>
+      <div class="cmp-outcome">${escHtml(s.withoutNote)}</div>
+    </div>
+    <div class="cmp-col with">
+      <div class="cmp-head" style="color:#6EE7B7;">✓ With CHAMBER</div>
+      <div class="cmp-flow">
+        <div class="cmp-node">${escHtml(s.with[0])}</div>
+        <div class="cmp-arrow">↓</div>
+        <div class="cmp-node guard">${escHtml(s.with[1])}</div>
+        <div class="cmp-arrow">↓</div>
+        <div class="cmp-node safe">${escHtml(s.with[2])}</div>
+      </div>
+      <div class="cmp-outcome">${escHtml(s.withNote)}</div>
+    </div>`;
+}
+
+/* Approvals (Redesigned Cards) */
+function fmtCountdown(secs) {
+  const m = Math.floor(secs / 60), s = secs % 60;
+  return `${m}m ${String(s).padStart(2, '0')}s`;
+}
+function setHitlFilter(f, btn) {
+  hitlFilter = f;
+  btn.parentElement.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderHitlCards();
+}
+function renderHitlCards() {
+  const list = allHitlRows.filter(t => hitlFilter === 'ALL' || t.status === hitlFilter);
+  const validP = allHitlRows.filter(t => t.status === 'PENDING').length;
+  const expP = allHitlRows.filter(t => t.status === 'EXPIRED').length;
+  document.getElementById('hitlSummary').textContent = `${validP} valid pending · ${expP} expired · ${allHitlRows.length} shown`;
+  document.getElementById('hitlGrid').innerHTML = list.map(t => `
+    <div class="hitl-card ${t.status}">
+      <div class="hitl-card-top">
+        <span class="pill ${t.status}">${t.status === 'PENDING' ? 'APPROVAL REQUIRED' : t.status}</span>
+        <span class="mono" style="font-size:11px;color:${t.status === 'PENDING' ? '#FCD34D' : 'var(--muted)'};">
+          ${t.status === 'PENDING' ? 'Expires in ' + fmtCountdown(t.secs_left) : (t.status === 'EXPIRED' ? 'TTL elapsed' : escHtml(t.created_at || ''))}
+        </span>
+      </div>
+      <div class="hitl-title">${escHtml(t.tool_name)}</div>
+      <div class="hitl-meta">
+        <span>Requested by</span><span class="mono">${escHtml(t.subject)}</span>
+        <span>Tenant</span><span class="mono">${escHtml(t.tenant_id || 'acme')}</span>
+        <span>Scope</span><span>Single-use (caller + payload hash)</span>
+        <span>Reason</span><span>${escHtml(t.reason || 'High-risk tool policy')}</span>
+        ${t.reviewed_by ? `<span>Reviewed by</span><span class="mono">${escHtml(t.reviewed_by)}</span>` : ''}
+      </div>
+      <details>
+        <summary style="cursor:pointer;font-size:11.5px;color:var(--cyan);">Inspect binding &amp; ticket ID</summary>
+        <div class="hitl-details" style="margin-top:6px;">
+          ticket_id: ${escHtml(t.id)}<br>
+          payload_sha256: ${escHtml(t.payload_hash)}<br>
+          expires_at: ${escHtml(t.expires_at || '—')}
+        </div>
+      </details>
+      ${t.status === 'PENDING'
+        ? `<div class="hitl-actions">
+             <button class="action-btn deny" onclick="hitlAction('${t.id}','deny')">Deny</button>
+             <button class="action-btn approve" onclick="hitlAction('${t.id}','approve_exec')">Approve &amp; Execute Once</button>
+           </div>`
+        : (t.status === 'CONSUMED'
+          ? `<div class="demo-replay-note"><span>Execution completed — approval consumed.</span><button class="action-btn replay" onclick="hitlAction('${t.id}','replay')">Demo: Replay (403)</button></div>`
+          : '')}
+    </div>
+  `).join('') || '<div style="color:var(--muted);font-size:13px;padding:12px 0;">No approval tickets match this filter.</div>';
+}
+
+/* Audit Trail (Expandable Row Inspector) */
+function setAuditFilter(f, btn) {
+  auditFilter = f;
+  btn.parentElement.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderAuditFull();
+}
+function toggleAuditRow(id) {
+  const el = document.getElementById('audit-detail-' + id);
+  if (el) el.style.display = el.style.display === 'table-row' ? 'none' : 'table-row';
+}
+function renderAuditFull() {
+  const q = (document.getElementById('auditSearch').value || '').toLowerCase();
+  const toolSel = document.getElementById('auditToolFilter').value;
+  const filtered = allAuditRows.filter(r => {
+    if (auditFilter !== 'ALL' && r.decision !== auditFilter) return false;
+    if (toolSel && (r.tool_name || r.method) !== toolSel) return false;
+    if (!q) return true;
+    return `${r.id} ${r.subject} ${r.role} ${r.tool_name} ${r.method} ${r.reason} ${r.status_code} ${r.decision}`.toLowerCase().includes(q);
+  });
+  document.getElementById('fullAuditBody').innerHTML = filtered.map(r => `
+    <tr class="expandable" onclick="toggleAuditRow(${r.id})">
+      <td class="mono">${r.id}</td>
+      <td class="mono">${escHtml(r.tenant_id || '—')}</td>
+      <td class="mono">${escHtml(r.subject || '—')}</td>
+      <td>${escHtml(r.role || '—')}</td>
+      <td class="mono">${escHtml(r.tool_name || r.method || '—')}</td>
+      <td><span class="pill ${r.decision}">${r.decision}</span></td>
+      <td class="mono">${r.status_code}</td>
+      <td class="mono">${Number(r.latency_ms).toFixed(2)} ms</td>
+      <td class="mono" style="color:var(--muted);">${escHtml(r.created_at)}</td>
+    </tr>
+    <tr class="detail-row" id="audit-detail-${r.id}" style="display:none;">
+      <td colspan="9">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;font-size:12px;">
+          <div><strong style="color:var(--muted);">Full Timestamp:</strong><br><span class="mono">${escHtml(r.full_ts || r.created_at)}</span></div>
+          <div><strong style="color:var(--muted);">Method / Tool:</strong><br><span class="mono">${escHtml(r.method || '—')} / ${escHtml(r.tool_name || '—')}</span></div>
+          <div><strong style="color:var(--muted);">Decision Reason:</strong><br>${escHtml(r.reason || 'Policy evaluated')}</div>
+          <div><strong style="color:var(--muted);">Outcome:</strong><br><span class="pill ${r.decision}">${r.decision}</span> <span class="mono">HTTP ${r.status_code}</span></div>
+        </div>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="9" style="color:var(--muted);text-align:center;padding:18px;">No audit records match your filters.</td></tr>';
+}
+
+/* Metrics Charts (Linear + Log Scale + Top Tools) */
+function toggleHistScale() {
+  logScale = !logScale;
+  document.getElementById('scaleToggleBtn').textContent = logScale ? 'Scale: Log' : 'Scale: Linear';
+  if (lastOverview) renderCharts(lastOverview);
+}
+function renderCharts(ov) {
+  const m = ov.metrics;
+  const sum = m.allow + m.block + m.hitl;
+  const total = Math.max(1, sum);
   const parts = [
-    {label: 'Allow', val: m.allow, color: '#10b981'},
-    {label: 'Block', val: m.block, color: '#f43f5e'},
-    {label: 'HITL Pause', val: m.hitl, color: '#f59e0b'},
+    { label: 'Allowed', val: m.allow, color: '#10B981' },
+    { label: 'Blocked', val: m.block, color: '#F43F5E' },
+    { label: 'Approval Pause', val: m.hitl, color: '#F59E0B' }
   ];
-  const r = 56, cx = 80, cy = 80, circ = 2 * Math.PI * r;
+  const r = 56, cx = 82, cy = 82, circ = 2 * Math.PI * r;
   let offset = 0;
-  let circles = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#1e293b" stroke-width="20"/>`;
+  let circles = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#1E2C4A" stroke-width="20"/>`;
   parts.forEach(p => {
     const len = (p.val / total) * circ;
     circles += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${p.color}" stroke-width="20" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"/>`;
     offset += len;
   });
-  circles += `<text x="80" y="85" text-anchor="middle" fill="#f8fafc" font-size="22" font-family="monospace" font-weight="700">${m.allow + m.block + m.hitl}</text>`;
+  circles += `<text x="82" y="88" text-anchor="middle" fill="#F8FAFC" font-size="22" font-family="monospace" font-weight="700">${sum}</text>`;
   document.getElementById('donutSvg').innerHTML = circles;
   document.getElementById('donutLegend').innerHTML = parts.map(p =>
-    `<div class="legend-row"><span><span class="dot" style="background:${p.color};"></span>${p.label}</span><strong class="mono">${p.val}</strong></div>`
+    `<div class="legend-row"><span><span class="dot" style="background:${p.color};"></span>${p.label}</span><strong class="mono">${p.val} <span style="color:var(--muted);font-weight:400;">(${sum ? Math.round((p.val / sum) * 100) : 0}%)</span></strong></div>`
   ).join('');
 
   const buckets = m.buckets || [];
-  const maxB = Math.max(1, ...buckets.map(b => b.count));
-  const bw = 42, gap = 12, startX = 28;
+  const vals = buckets.map(b => logScale ? Math.log10(b.count + 1) : b.count);
+  const maxV = Math.max(0.01, ...vals);
+  const bw = 44, gap = 12, startX = 24;
   let bars = '';
   buckets.forEach((b, i) => {
-    const h = Math.max(4, (b.count / maxB) * 120);
+    const h = b.count === 0 ? 3 : Math.max(6, (vals[i] / maxV) * 130);
     const x = startX + i * (bw + gap);
-    const y = 148 - h;
-    bars += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="#38bdf8" opacity="0.88"/>`;
-    bars += `<text x="${x + bw/2}" y="${y - 5}" text-anchor="middle" fill="#cbd5e1" font-size="10" font-family="monospace">${b.count}</text>`;
-    bars += `<text x="${x + bw/2}" y="168" text-anchor="middle" fill="#8ca0c2" font-size="9.5" font-family="monospace">${b.le}</text>`;
+    const y = 156 - h;
+    bars += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="#22D3EE" opacity="0.88"/>`;
+    bars += `<text x="${x + bw/2}" y="${y - 5}" text-anchor="middle" fill="#E2E8F0" font-size="10.5" font-family="monospace">${b.count}</text>`;
+    bars += `<text x="${x + bw/2}" y="176" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="monospace">${b.le}</text>`;
   });
   document.getElementById('histSvg').innerHTML = bars;
+
+  const pct = ov.percentiles_ms || { p50: 0, p95: 0, p99: 0, avg: 0 };
+  document.getElementById('m-p50').textContent = pct.p50.toFixed(1) + 'ms';
+  document.getElementById('m-p95').textContent = pct.p95.toFixed(1) + 'ms';
+  document.getElementById('m-p99').textContent = pct.p99.toFixed(1) + 'ms';
+  document.getElementById('m-avg').textContent = pct.avg.toFixed(1) + 'ms';
+
+  const tools = ov.top_tools || [];
+  const maxT = Math.max(1, ...tools.map(t => t.count));
+  document.getElementById('topToolsBox').innerHTML = tools.map(t => `
+    <div class="tool-bar-row">
+      <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(t.name)}</span>
+      <div class="tool-bar-track"><div class="tool-bar-fill" style="width:${Math.max(4, (t.count / maxT) * 100)}%;"></div></div>
+      <span class="mono" style="text-align:right;color:var(--muted);">${t.count}</span>
+    </div>
+  `).join('') || '<div style="color:var(--muted);font-size:12.5px;">No audit data yet.</div>';
 }
 
+/* Settings */
+async function loadSettings() {
+  const [cfg, srvs] = await Promise.all([
+    fetch('/api/admin/config').then(r => r.json()),
+    fetch('/api/admin/servers').then(r => r.json())
+  ]);
+  document.getElementById('cfgBudget').value = cfg.budget_max_calls ?? 4;
+  document.getElementById('cfgWindow').value = cfg.budget_window_sec ?? 60;
+  document.getElementById('cfgHitl').value = cfg.hitl_tools ?? '';
+  document.getElementById('cfgSqlLimit').value = cfg.sql_max_limit ?? 50;
+  document.getElementById('cfgTenantCol').value = cfg.tenant_column ?? 'tenant_id';
+  document.getElementById('cfgTables').value = cfg.allowed_tables ?? '';
+  document.getElementById('cfgInj').value = cfg.injection_threshold ?? 0.65;
+  document.getElementById('cfgPii').checked = cfg.enable_pii_redaction !== false;
+  document.getElementById('serversBody').innerHTML = (srvs || []).map(s =>
+    `<tr><td class="mono">${escHtml(s.name)}</td><td class="mono">/mcp/${escHtml(s.name)}</td><td class="mono">${escHtml(s.upstream_url)}</td><td><button class="action-btn deny" onclick="deleteServer('${escHtml(s.name)}')">Delete</button></td></tr>`
+  ).join('') || '<tr><td colspan="4" style="color:var(--muted);">No dynamic servers registered yet.</td></tr>';
+}
+async function saveConfig() {
+  const payload = {
+    budget_max_calls: Number(document.getElementById('cfgBudget').value),
+    budget_window_sec: Number(document.getElementById('cfgWindow').value),
+    hitl_tools: document.getElementById('cfgHitl').value,
+    sql_max_limit: Number(document.getElementById('cfgSqlLimit').value),
+    tenant_column: document.getElementById('cfgTenantCol').value,
+    allowed_tables: document.getElementById('cfgTables').value,
+    injection_threshold: Number(document.getElementById('cfgInj').value),
+    enable_pii_redaction: document.getElementById('cfgPii').checked
+  };
+  const r = await fetch('/api/admin/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+  const data = await r.json().catch(() => ({}));
+  const ts = data.updated_at ? new Date(data.updated_at).toLocaleTimeString() : '';
+  document.getElementById('cfgMsg').textContent = r.ok ? `Saved to PostgreSQL tenant_configs${ts ? ' at ' + ts : ''} (live)!` : 'Error saving config';
+}
+async function addServer() {
+  const name = document.getElementById('srvName').value.trim();
+  const upstream_url = document.getElementById('srvUrl').value.trim();
+  if (!name || !upstream_url) return;
+  await fetch('/api/admin/servers', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, upstream_url, enabled: true})});
+  document.getElementById('srvName').value = '';
+  document.getElementById('srvUrl').value = '';
+  await loadSettings();
+}
+async function deleteServer(name) {
+  await fetch('/api/admin/servers/delete?name=' + encodeURIComponent(name), {method:'POST'});
+  await loadSettings();
+}
+async function testOPA() {
+  const role = document.getElementById('dryRole').value;
+  const tool = document.getElementById('dryTool').value.trim();
+  const r = await fetch('/api/admin/policy/test', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({role, tenant_id:'acme', method:'tools/call', tool})}).then(x => x.json());
+  const el = document.getElementById('dryResult');
+  el.style.color = r.allowed ? '#6EE7B7' : '#FDA4AF';
+  el.textContent = `Decision: ${r.decision} (role=${r.role}, tool=${r.tool})`;
+}
+async function testWebhook() {
+  const url = document.getElementById('whUrl').value.trim();
+  if (!url) return;
+  const res = await fetch('/api/admin/webhook/test', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url})});
+  const data = await res.json();
+  const el = document.getElementById('whResult');
+  el.style.color = res.ok ? '#6EE7B7' : '#FDA4AF';
+  el.textContent = res.ok ? `Sent! HTTP ${data.status_code}` : `Failed: ${data.error || res.status}`;
+}
+
+/* Refresh Loop */
 async function refreshAll() {
   const [ov, audit, hitl, pins] = await Promise.all([
     fetch('/api/overview').then(r => r.json()),
     fetch('/api/audit').then(r => r.json()),
     fetch('/api/hitl').then(r => r.json()),
-    fetch('/api/pins').then(r => r.json()),
+    fetch('/api/pins').then(r => r.json())
   ]);
+  lastOverview = ov;
+  allAuditRows = audit;
+  allHitlRows = hitl;
 
   document.getElementById('kpi-total').textContent = ov.metrics.allow + ov.metrics.block + ov.metrics.hitl;
   document.getElementById('kpi-allow').textContent = ov.metrics.allow;
   document.getElementById('kpi-block').textContent = ov.metrics.block;
-  document.getElementById('kpi-hitl').textContent = ov.metrics.hitl;
+  document.getElementById('kpi-hitl').textContent = ov.counts.hitl_pending;
+  document.getElementById('kpi-hitl-sub').textContent = `${ov.counts.hitl_expired || 0} expired · ${ov.counts.hitl_total || 0} total`;
   document.getElementById('kpi-lat').textContent = ov.avg_latency_ms.toFixed(1) + 'ms';
+  document.getElementById('kpi-lat-sub').textContent = `p95 ${(ov.percentiles_ms?.p95 || 0).toFixed(1)} ms`;
+  document.getElementById('lastRefreshed').textContent = `Updated ${ov.last_updated || new Date().toLocaleTimeString()}`;
 
   document.getElementById('nav-audit-cnt').textContent = ov.counts.audit;
   document.getElementById('nav-hitl-cnt').textContent = ov.counts.hitl_pending;
   document.getElementById('nav-pin-cnt').textContent = ov.counts.pins;
 
   document.getElementById('svc-list').innerHTML = ov.services.map(s =>
-    `<div class="svc-row"><span><span class="dot ${s.up?'up':'down'}"></span>${s.name}</span><span class="mono">${s.port}</span></div>`
+    `<div class="svc-row"><span><span class="dot ${s.up?'up':'down'}"></span>${escHtml(s.name)}</span><span class="mono">${escHtml(s.port)}</span></div>`
   ).join('');
 
-  allAuditRows = audit;
   document.getElementById('recentAuditBody').innerHTML = audit.slice(0, 6).map(r =>
-    `<tr><td class="mono">${r.id}</td><td class="mono">${r.subject||'-'}</td><td>${r.role||'-'}</td><td><span class="pill ${r.decision}">${r.decision}</span></td><td class="mono">${r.status_code}</td><td class="mono">${r.latency_ms.toFixed(2)}</td></tr>`
+    `<tr><td class="mono">${r.id}</td><td class="mono">${escHtml(r.subject||'—')}</td><td>${escHtml(r.role||'—')}</td><td class="mono">${escHtml(r.tool_name||r.method||'—')}</td><td><span class="pill ${r.decision}">${r.decision}</span></td><td class="mono">${r.status_code}</td><td class="mono">${Number(r.latency_ms).toFixed(2)}</td></tr>`
   ).join('');
-  renderAuditFull();
 
-  document.getElementById('hitlBody').innerHTML = hitl.map(t =>
-    `<tr><td class="mono">${t.id}</td><td class="mono">${t.subject}</td><td class="mono">${t.tool_name}</td><td class="mono">${t.payload_hash.slice(0,12)}…</td><td><span class="pill ${t.status}">${t.status}</span></td><td>${t.reviewed_by||'-'}</td><td>${
-      t.status === 'PENDING'
-        ? `<button class="action-btn approve" onclick="hitlAction('${t.id}','approve_exec')">Approve</button> <button class="action-btn deny" onclick="hitlAction('${t.id}','deny')">Deny</button>`
-        : (t.status === 'CONSUMED' ? `<button class="action-btn replay" onclick="hitlAction('${t.id}','replay')">Replay</button>` : '-')
-    }</td></tr>`
-  ).join('');
+  // Populate tool dropdown filter cleanly without losing selection
+  const toolSelect = document.getElementById('auditToolFilter');
+  const prevTool = toolSelect.value;
+  const uniqueTools = [...new Set(audit.map(r => r.tool_name || r.method).filter(Boolean))].sort();
+  toolSelect.innerHTML = '<option value="">All tools</option>' + uniqueTools.map(t => `<option value="${escHtml(t)}" ${t===prevTool?'selected':''}>${escHtml(t)}</option>`).join('');
+
+  renderAuditFull();
+  renderHitlCards();
 
   document.getElementById('pinsBody').innerHTML = pins.map(p =>
-    `<tr><td class="mono">${p.server_key}</td><td class="mono" style="color:#7dd3fc;">${p.sha256_hash}</td><td class="mono" style="color:var(--muted);">${p.updated_at}</td></tr>`
-  ).join('');
+    `<tr><td class="mono">${escHtml(p.server_key)}</td><td class="mono" style="color:var(--cyan);">${escHtml(p.sha256_hash)}</td><td class="mono" style="color:var(--muted);">${escHtml(p.updated_at)}</td></tr>`
+  ).join('') || '<tr><td colspan="3" style="color:var(--muted);">No pins recorded yet.</td></tr>';
 
-  renderCharts(ov.metrics);
+  renderCharts(ov);
 }
 
+renderCompare();
 refreshAll();
 </script>
 
+<!-- Three.js 3D Pipeline with 8 distinct silhouettes, floor glow pools, halo packets, raycaster -->
 <script type="module">
-const PILLAR_INFO = [
-  { title: '01 TransportGuard (400 / 403)', desc: 'Stops DNS rebinding (Origin allowlist), spoofed Mcp-Method/Mcp-Name headers, and JSON-RPC batch smuggling before auth runs.', file: 'internal/security/transport.go' },
-  { title: '02 JWT / OAuth 2.1 JWKS (401)', desc: 'Verifies RS256/ES256 JWKS or HS256 JWT with audience binding, then strips Authorization so secrets never leak upstream.', file: 'internal/auth/jwt.go · jwks.go' },
-  { title: '03 Async AuditLogger', desc: 'Non-blocking structured audit writer storing tenant, subject, role, decision, HTTP status, and latency in PostgreSQL.', file: 'internal/storage/postgres.go' },
-  { title: '04 Embedded OPA Rego v1 (403)', desc: 'Zero-trust RBAC policy engine (default allow := false), 50ms eval timeout, and http.send disabled.', file: 'internal/policy/opa.go · policies/chamber.rego' },
-  { title: '05 Redis Lua Circuit Breaker (429)', desc: 'Atomic sliding-window per-tenant rate limit (live hot-reload) + 3-state circuit breaker returning standard Retry-After.', file: 'internal/ratelimit/circuit_breaker.go' },
-  { title: '06 Hybrid HITL Gate (202)', desc: 'Layer-1 glob patterns + Layer-2 AI semantic risk scorer pause destructive tools with 15m TTL & SHA-256 payload binding.', file: 'internal/hitl/middleware.go · risk_scorer.py' },
-  { title: '07 Python AI / AST Sidecar (403)', desc: 'sqlglot multi-scope AST blocks CTE DELETEs, injects tenant_id + LIMIT, scans prompt injections, and redacts leaked secrets.', file: 'sidecar/guardrails/sql_guard.py · pii_redactor.py' },
-  { title: '08 Multi-Upstream & Pin (409)', desc: 'Routes /mcp/{name} with socket-level SSRF lock (Dialer.Control) and canonical SHA-256 manifest pinning against rug pulls.', file: 'internal/security/manifest.go · internal/router/' }
-];
-
-const LABELS = [
-  ['01', 'Transport'], ['02', 'JWT Auth'], ['03', 'AuditLog'], ['04', 'OPA Rego'],
-  ['05', 'Redis CB'],  ['06', 'HITL Gate'], ['07', 'AI / AST'], ['08', 'Pin Proxy']
-];
 const ORDER_3D = ['n-transport','n-jwt','n-audit','n-opa','n-redis','n-hitl','n-sidecar','n-pin'];
+const SIMPLE_LABELS = [
+  ['01', 'Transport'], ['02', 'Identity'], ['03', 'Audit'], ['04', 'Policy'],
+  ['05', 'Rate Control'], ['06', 'Approval'], ['07', 'Data Guard'], ['08', 'Integrity']
+];
 
 async function initChamber3D() {
   const wrap = document.getElementById('stage3dWrap');
@@ -897,316 +1502,246 @@ async function initChamber3D() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x060b16, 0.032);
+  scene.fog = new THREE.FogExp2(0x060b16, 0.028);
 
-  const camera = new THREE.PerspectiveCamera(38, wrap.clientWidth / wrap.clientHeight, 0.1, 120);
-  camera.position.set(0, 4.8, 13.8);
+  const camera = new THREE.PerspectiveCamera(36, (wrap.clientWidth || 800) / (wrap.clientHeight || 360), 0.1, 140);
+  camera.position.set(0, 4.9, 14.4);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.06;
-  controls.minDistance = 7;
+  controls.minDistance = 6.5;
   controls.maxDistance = 30;
   controls.maxPolarAngle = Math.PI * 0.48;
-  controls.target.set(0, 0.4, 0);
+  controls.target.set(0, 0.35, 0);
 
-  // Lighting
-  scene.add(new THREE.AmbientLight(0x88b4ff, 0.55));
-  const keyLight = new THREE.PointLight(0x38bdf8, 18, 45);
-  keyLight.position.set(0, 8, 9);
-  scene.add(keyLight);
-  const rimL = new THREE.PointLight(0x10b981, 12, 30);
-  rimL.position.set(11, 3, -3);
-  scene.add(rimL);
-  const rimR = new THREE.PointLight(0x6366f1, 10, 30);
-  rimR.position.set(-11, 3, -3);
-  scene.add(rimR);
+  scene.add(new THREE.AmbientLight(0x9ec5ff, 0.62));
+  const key = new THREE.PointLight(0x22d3ee, 22, 50); key.position.set(0, 9, 10); scene.add(key);
+  const rimL = new THREE.PointLight(0x10b981, 14, 34); rimL.position.set(12, 3.5, -2); scene.add(rimL);
+  const rimR = new THREE.PointLight(0xa78bfa, 12, 34); rimR.position.set(-12, 3.5, -2); scene.add(rimR);
 
-  // Subtle cyber grid floor
-  const grid = new THREE.GridHelper(34, 34, 0x1d4ed8, 0x0f1f3d);
-  grid.position.y = -1.6;
+  const grid = new THREE.GridHelper(36, 36, 0x1d4ed8, 0x0f1f3d);
+  grid.position.y = -1.65;
   grid.material.transparent = true;
-  grid.material.opacity = 0.48;
+  grid.material.opacity = 0.46;
   scene.add(grid);
 
-  // Ambient floating starfield dust
+  // Subtle ambient dust
   const dustCount = 180;
   const dustPos = new Float32Array(dustCount * 3);
   for (let i = 0; i < dustCount; i++) {
-    dustPos[i * 3]     = (Math.random() - 0.5) * 32;
-    dustPos[i * 3 + 1] = Math.random() * 10 - 1;
-    dustPos[i * 3 + 2] = (Math.random() - 0.5) * 18;
+    dustPos[i*3] = (Math.random() - 0.5) * 34;
+    dustPos[i*3+1] = Math.random() * 10 - 1;
+    dustPos[i*3+2] = (Math.random() - 0.5) * 18;
   }
   const dustGeo = new THREE.BufferGeometry();
   dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-  const dustMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.08, transparent: true, opacity: 0.55 });
-  scene.add(new THREE.Points(dustGeo, dustMat));
+  scene.add(new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.08, transparent: true, opacity: 0.5 })));
 
-  // Helper to create crisp floating 3D sprite labels
-  function makeLabel(topText, botText, accent = '#7dd3fc') {
-    const c = document.createElement('canvas');
-    c.width = 256; c.height = 96;
+  // Soft radial glow texture
+  const gc = document.createElement('canvas'); gc.width = 128; gc.height = 128;
+  const gctx = gc.getContext('2d');
+  const grad = gctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.36)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  gctx.fillStyle = grad; gctx.fillRect(0, 0, 128, 128);
+  const glowTex = new THREE.CanvasTexture(gc);
+
+  function makeLabel(topText, botText, accent = '#22D3EE') {
+    const c = document.createElement('canvas'); c.width = 320; c.height = 104;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = 'rgba(7, 13, 27, 0.78)';
+    ctx.fillStyle = 'rgba(7, 13, 27, 0.86)';
     ctx.strokeStyle = accent;
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(10, 10, 236, 76, 14);
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.font = 'bold 20px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(topText, 128, 39);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 24px system-ui, sans-serif';
-    ctx.fillText(botText, 128, 70);
-    const tex = new THREE.CanvasTexture(c);
-    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
-    const sp = new THREE.Sprite(mat);
-    sp.scale.set(2.35, 0.88, 1);
+    ctx.beginPath(); ctx.roundRect(10, 10, 300, 84, 16); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = accent; ctx.font = 'bold 21px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(topText, 160, 42);
+    ctx.fillStyle = '#F8FAFC'; ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText(botText, 160, 76);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+    sp.scale.set(2.2, 0.72, 1);
     return sp;
   }
 
-  // Waypoint X positions: Agent (-8.6), 8 pillars (-6.3..+6.3), MCP Server (+8.6)
-  const xs = [-6.3, -4.5, -2.7, -0.9, 0.9, 2.7, 4.5, 6.3];
-  const agentPos = new THREE.Vector3(-8.8, 0.5, 0);
-  const mcpPos = new THREE.Vector3(8.8, 0.5, 0);
+  function makeStageGeo(i) {
+    // 8 distinct silhouettes for instant visual storytelling
+    switch (i) {
+      case 0: return new THREE.CylinderGeometry(0.56, 0.56, 2.15, 6);        // Transport: Hex shield
+      case 1: return new THREE.CylinderGeometry(0.46, 0.46, 2.05, 8);        // Identity: Key octagon
+      case 2: return new THREE.BoxGeometry(0.86, 1.9, 1.05);                 // Audit: Layered slab
+      case 3: return new THREE.OctahedronGeometry(0.76, 0);                  // Policy: Diamond crystal
+      case 4: return new THREE.TorusKnotGeometry(0.42, 0.14, 48, 8, 2, 3);   // Rate Control: Gauge knot
+      case 5: return new THREE.CylinderGeometry(0.42, 0.62, 2.55, 6);        // Approval: Tall beacon
+      case 6: return new THREE.DodecahedronGeometry(0.68, 0);                // Data Guard: Scanner core
+      default: return new THREE.BoxGeometry(0.95, 2.15, 0.95);               // Integrity: Armored lock
+    }
+  }
 
-  // AI Agent Emitter (left)
-  const agentGeo = new THREE.IcosahedronGeometry(0.85, 1);
-  const agentMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.7 });
-  const agentMesh = new THREE.Mesh(agentGeo, agentMat);
-  agentMesh.position.copy(agentPos);
-  scene.add(agentMesh);
-  const agentRing = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.04, 12, 48), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.6 }));
-  agentRing.position.copy(agentPos);
-  scene.add(agentRing);
-  const agentLbl = makeLabel('CLIENT', 'AI Agent', '#38bdf8');
-  agentLbl.position.set(agentPos.x, 2.25, 0);
-  scene.add(agentLbl);
+  const xs = [-6.6, -4.7, -2.8, -0.95, 0.95, 2.8, 4.7, 6.6];
+  const agentPos = new THREE.Vector3(-9.1, 0.45, 0);
+  const mcpPos = new THREE.Vector3(9.1, 0.45, 0);
 
-  // MCP Server Core (right)
-  const mcpGeo = new THREE.OctahedronGeometry(0.88, 0);
-  const mcpMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x047857, emissiveIntensity: 0.75, roughness: 0.22, metalness: 0.75 });
-  const mcpMesh = new THREE.Mesh(mcpGeo, mcpMat);
-  mcpMesh.position.copy(mcpPos);
-  scene.add(mcpMesh);
+  // AI Agent node
+  const agentMesh = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.82, 1),
+    new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0284c7, emissiveIntensity: 0.75, roughness: 0.25, metalness: 0.7 })
+  );
+  agentMesh.position.copy(agentPos); scene.add(agentMesh);
+  const agentRing = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.04, 12, 48), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.62 }));
+  agentRing.position.copy(agentPos); scene.add(agentRing);
+  const agentLbl = makeLabel('CLIENT', 'AI Agent', '#22D3EE');
+  agentLbl.position.set(agentPos.x, 2.15, 0); scene.add(agentLbl);
+
+  // MCP Server node
+  const mcpMesh = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.86, 0),
+    new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x047857, emissiveIntensity: 0.8, roughness: 0.22, metalness: 0.75 })
+  );
+  mcpMesh.position.copy(mcpPos); scene.add(mcpMesh);
   const mcpShield = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.045, 12, 48), new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.65 }));
-  mcpShield.position.copy(mcpPos);
-  scene.add(mcpShield);
-  const mcpLbl = makeLabel('UPSTREAM', 'MCP Server', '#10b981');
-  mcpLbl.position.set(mcpPos.x, 2.25, 0);
-  scene.add(mcpLbl);
+  mcpShield.position.copy(mcpPos); scene.add(mcpShield);
+  const mcpLbl = makeLabel('UPSTREAM', 'MCP Tool', '#10B981');
+  mcpLbl.position.set(mcpPos.x, 2.15, 0); scene.add(mcpLbl);
 
-  // Shared soft radial glow texture (used for floor light pools + packet halo)
-  const glowCanvas = document.createElement('canvas');
-  glowCanvas.width = 128; glowCanvas.height = 128;
-  const gctx = glowCanvas.getContext('2d');
-  const grad = gctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(255,255,255,0.95)');
-  grad.addColorStop(0.35, 'rgba(255,255,255,0.38)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  gctx.fillStyle = grad;
-  gctx.fillRect(0, 0, 128, 128);
-  const glowTex = new THREE.CanvasTexture(glowCanvas);
-
-  // 8 Security Monolith Pillars
+  // 8 Stage Nodes
   const pillars = xs.map((x, i) => {
-    const zCurve = Math.sin((i / 7) * Math.PI) * -0.9; // gentle concave arc for depth
+    const zCurve = Math.sin((i / 7) * Math.PI) * -0.95;
     const baseMat = new THREE.MeshPhysicalMaterial({
-      color: 0x162646, emissive: 0x0ea5e9, emissiveIntensity: 0.16,
-      roughness: 0.22, metalness: 0.65, transparent: true, opacity: 0.88,
-      clearcoat: 0.8, clearcoatRoughness: 0.2
+      color: 0x182a4d, emissive: 0x22d3ee, emissiveIntensity: 0.22,
+      roughness: 0.2, metalness: 0.65, transparent: true, opacity: 0.9, clearcoat: 0.85
     });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.3, 0.92), baseMat);
-    mesh.position.set(x, -0.35, zCurve);
+    const geo = makeStageGeo(i);
+    const mesh = new THREE.Mesh(geo, baseMat);
+    const yBase = (i === 3 || i === 4 || i === 6) ? 0.25 : -0.3;
+    mesh.position.set(x, yBase, zCurve);
     mesh.userData = { pillarIndex: i };
     scene.add(mesh);
 
-    // Floor glow pool reflecting pillar state onto the cyber grid
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geo),
+      new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.45 })
+    );
+    edges.position.copy(mesh.position); scene.add(edges);
+
     const poolMat = new THREE.MeshBasicMaterial({
-      map: glowTex, color: 0x0ea5e9, transparent: true, opacity: 0.22,
+      map: glowTex, color: 0x22d3ee, transparent: true, opacity: 0.22,
       blending: THREE.AdditiveBlending, depthWrite: false
     });
     const pool = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), poolMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(x, -1.56, zCurve);
-    scene.add(pool);
+    pool.rotation.x = -Math.PI / 2; pool.position.set(x, -1.61, zCurve); scene.add(pool);
 
-    // Top glowing status ring
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 10, 32), ringMat);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(x, 0.88, zCurve);
-    scene.add(ring);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.55 });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 10, 32), ringMat);
+    ring.rotation.x = Math.PI / 2; ring.position.set(x, 1.05, zCurve); scene.add(ring);
 
-    // Wireframe edge frame for architectural crispness
-    const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.94, 2.32, 0.94)),
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
-    );
-    edges.position.copy(mesh.position);
-    scene.add(edges);
-
-    const lbl = makeLabel(LABELS[i][0], LABELS[i][1], '#7dd3fc');
-    lbl.position.set(x, 1.95 + (i % 2 === 0 ? 0.32 : -0.18), zCurve);
+    const lbl = makeLabel(SIMPLE_LABELS[i][0], SIMPLE_LABELS[i][1], '#7DD3FC');
+    lbl.position.set(x, 1.9 + (i % 2 === 0 ? 0.36 : -0.18), zCurve);
     scene.add(lbl);
 
-    return { mesh, baseMat, ring, ringMat, poolMat, edges, pos: new THREE.Vector3(x, 0.5, zCurve), targetEmissive: 0x0ea5e9, targetIntensity: 0.16, targetPool: 0.2 };
+    return { mesh, baseMat, edges, poolMat, ring, ringMat, spin: (i === 3 || i === 4 || i === 6), pos: new THREE.Vector3(x, 0.45, zCurve), baseY: yBase, targetEmissive: 0x22d3ee, targetIntensity: 0.22, targetPool: 0.22 };
   });
 
-  // Curved pipe spline connecting Agent -> 8 pillars -> MCP
-  const waypoints = [agentPos, ...pillars.map(p => p.pos), mcpPos];
-  const fullCurve = new THREE.CatmullRomCurve3(waypoints);
-  const pipeGeo = new THREE.TubeGeometry(fullCurve, 96, 0.045, 8, false);
-  const pipeMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.38 });
-  scene.add(new THREE.Mesh(pipeGeo, pipeMat));
+  // Curved pipeline spline
+  const fullCurve = new THREE.CatmullRomCurve3([agentPos, ...pillars.map(p => p.pos), mcpPos]);
+  scene.add(new THREE.Mesh(new THREE.TubeGeometry(fullCurve, 96, 0.048, 8, false), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.38 })));
 
-  // Ambient stream of instanced packets cruising smoothly along the spline
+  // Ambient instanced packets
   const ambCount = 24;
-  const ambGeo = new THREE.SphereGeometry(0.11, 10, 10);
-  const ambMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const ambInst = new THREE.InstancedMesh(ambGeo, ambMat, ambCount);
+  const ambInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 10, 10), new THREE.MeshBasicMaterial({ color: 0x22d3ee }), ambCount);
   scene.add(ambInst);
   const ambProgress = Array.from({ length: ambCount }, (_, i) => i / ambCount);
   const dummy = new THREE.Object3D();
 
-  // Active hero packet + additive glow halo + expanding shockwave ring + laser barrier
-  const heroMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.26, 16, 16),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-  );
-  const heroHalo = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: glowTex, color: 0x38bdf8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
-  );
-  heroHalo.scale.set(1.5, 1.5, 1);
-  heroMesh.add(heroHalo);
-  heroMesh.visible = false;
-  scene.add(heroMesh);
+  // Hero packet + halo + shockwave + barrier
+  const heroMesh = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 16), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+  const heroHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0x22d3ee, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  heroHalo.scale.set(1.65, 1.65, 1);
+  heroMesh.add(heroHalo); heroMesh.visible = false; scene.add(heroMesh);
 
-  const shockRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.2, 0.36, 36),
-    new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0 })
-  );
-  shockRing.rotation.x = Math.PI / 2;
-  scene.add(shockRing);
+  const shockRing = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.4, 36), new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0 }));
+  shockRing.rotation.x = Math.PI / 2; scene.add(shockRing);
 
-  const barrierMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.7, 3.1),
-    new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0 })
-  );
-  barrierMesh.rotation.y = Math.PI / 2;
-  scene.add(barrierMesh);
+  const barrierMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 3.2), new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0 }));
+  barrierMesh.rotation.y = Math.PI / 2; scene.add(barrierMesh);
 
   let hero = { active: false, t: 0, maxT: 1, stopIdx: 7, status: 200, arrived: false, arriveAge: 0 };
-  let shockAge = 99;
-  let cameraTarget = null;
-  let autoOrbit = false;
-  let rugPullFlash = 0;
-  let activeStopIdx = -1;
-  let activeStopMode = 'idle';
+  let shockAge = 99, cameraTarget = null, autoOrbit = false, rugPullFlash = 0;
+  let activeStopIdx = -1, activeStopMode = 'idle';
 
-  // Raycaster for clickable 3D pillar inspector
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
-  const pillarMeshes = pillars.map(p => p.mesh);
-  let pointerDownPos = { x: 0, y: 0 };
-
-  function updatePointer(ev) {
-    const rect = canvas.getBoundingClientRect();
-    pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+  // Raycaster click inspector
+  const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+  const clickable = pillars.map(p => p.mesh);
+  let downPos = { x: 0, y: 0 };
+  function setPtr(ev) {
+    const r = canvas.getBoundingClientRect();
+    pointer.x = ((ev.clientX - r.left) / r.width) * 2 - 1;
+    pointer.y = -((ev.clientY - r.top) / r.height) * 2 + 1;
   }
-  canvas.addEventListener('pointerdown', ev => { pointerDownPos = { x: ev.clientX, y: ev.clientY }; });
+  canvas.addEventListener('pointerdown', ev => { downPos = { x: ev.clientX, y: ev.clientY }; });
   canvas.addEventListener('pointermove', ev => {
-    updatePointer(ev);
-    raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(pillarMeshes, false);
-    canvas.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+    setPtr(ev); raycaster.setFromCamera(pointer, camera);
+    canvas.style.cursor = raycaster.intersectObjects(clickable, false).length ? 'pointer' : 'grab';
   });
   canvas.addEventListener('pointerup', ev => {
-    if (Math.hypot(ev.clientX - pointerDownPos.x, ev.clientY - pointerDownPos.y) > 6) return; // ignore drag orbit
-    updatePointer(ev);
-    raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects(pillarMeshes, false);
-    const card = document.getElementById('pillarInspector');
-    if (hits.length > 0) {
-      const info = PILLAR_INFO[hits[0].object.userData.pillarIndex];
-      if (info) {
-        document.getElementById('piTitle').textContent = info.title;
-        document.getElementById('piDesc').textContent = info.desc;
-        document.getElementById('piFile').textContent = 'Source: ' + info.file;
-        card.style.display = 'block';
-      }
-    } else {
-      card.style.display = 'none';
-    }
+    if (Math.hypot(ev.clientX - downPos.x, ev.clientY - downPos.y) > 6) return;
+    setPtr(ev); raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(clickable, false);
+    if (hits.length) window.inspectStage(hits[0].object.userData.pillarIndex);
+    else document.getElementById('pillarInspector').style.display = 'none';
   });
 
   function setPillarState(i, mode) {
-    const p = pillars[i];
-    if (!p) return;
+    const p = pillars[i]; if (!p) return;
     if (mode === 'pass') {
-      p.targetEmissive = 0x10b981; p.targetIntensity = 0.72; p.targetPool = 0.42;
+      p.targetEmissive = 0x10b981; p.targetIntensity = 0.78; p.targetPool = 0.45;
       p.ringMat.color.setHex(0x10b981); p.poolMat.color.setHex(0x10b981); p.edges.material.color.setHex(0x10b981);
     } else if (mode === 'block') {
-      p.targetEmissive = 0xf43f5e; p.targetIntensity = 1.15; p.targetPool = 0.62;
+      p.targetEmissive = 0xf43f5e; p.targetIntensity = 1.2; p.targetPool = 0.68;
       p.ringMat.color.setHex(0xf43f5e); p.poolMat.color.setHex(0xf43f5e); p.edges.material.color.setHex(0xf43f5e);
     } else if (mode === 'pause') {
-      p.targetEmissive = 0xf59e0b; p.targetIntensity = 0.98; p.targetPool = 0.56;
+      p.targetEmissive = 0xf59e0b; p.targetIntensity = 1.05; p.targetPool = 0.6;
       p.ringMat.color.setHex(0xf59e0b); p.poolMat.color.setHex(0xf59e0b); p.edges.material.color.setHex(0xf59e0b);
     } else {
-      p.targetEmissive = 0x0ea5e9; p.targetIntensity = 0.14; p.targetPool = 0.18;
-      p.ringMat.color.setHex(0x38bdf8); p.poolMat.color.setHex(0x0ea5e9); p.edges.material.color.setHex(0x38bdf8);
+      p.targetEmissive = 0x22d3ee; p.targetIntensity = 0.16; p.targetPool = 0.18;
+      p.ringMat.color.setHex(0x22d3ee); p.poolMat.color.setHex(0x22d3ee); p.edges.material.color.setHex(0x22d3ee);
     }
   }
 
   function triggerPacket(stoppedAt, status) {
     const stopIdx = Math.max(0, ORDER_3D.indexOf(stoppedAt));
     pillars.forEach((_, i) => setPillarState(i, 'idle'));
-
     const maxT = (status >= 200 && status < 300 && status !== 202) ? 1.0 : (stopIdx + 1) / 9;
-    const isBlock = status >= 400;
-    const isPause = status === 202;
+    const isBlock = status >= 400, isPause = status === 202;
     const hex = isBlock ? 0xf43f5e : (isPause ? 0xf59e0b : 0x10b981);
-    heroMesh.material.color.setHex(hex);
-    heroHalo.material.color.setHex(hex);
+    heroMesh.material.color.setHex(hex); heroHalo.material.color.setHex(hex);
     heroMesh.visible = true;
     hero = { active: true, t: 0, maxT, stopIdx, status, arrived: false, arriveAge: 0 };
     activeStopIdx = (isBlock || isPause) ? stopIdx : -1;
     activeStopMode = isBlock ? 'block' : (isPause ? 'pause' : 'idle');
-    shockAge = 99;
-    barrierMesh.material.opacity = 0;
-    rugPullFlash = (status === 409) ? 1.0 : 0;
+    shockAge = 99; barrierMesh.material.opacity = 0; rugPullFlash = (status === 409) ? 1.0 : 0;
 
     const statusEl = document.getElementById('hud3dStatus');
     const dotEl = document.getElementById('hud3dDot');
-    const color = isBlock ? '#f43f5e' : (isPause ? '#f59e0b' : '#10b981');
-    statusEl.textContent = isBlock ? `BLOCKED HTTP ${status} @ ${LABELS[stopIdx][1].toUpperCase()}` : (isPause ? `HITL PAUSE 202 @ ${LABELS[stopIdx][1].toUpperCase()}` : `ALLOWED HTTP ${status} → MCP SERVER`);
-    dotEl.style.background = color;
-    dotEl.style.boxShadow = `0 0 10px ${color}`;
+    const color = isBlock ? '#F43F5E' : (isPause ? '#F59E0B' : '#10B981');
+    statusEl.textContent = isBlock ? `Blocked HTTP ${status} · ${SIMPLE_LABELS[stopIdx][1]}` : (isPause ? `Paused HTTP 202 · ${SIMPLE_LABELS[stopIdx][1]}` : `Allowed HTTP ${status} · MCP Tool`);
+    dotEl.style.background = color; dotEl.style.boxShadow = `0 0 10px ${color}`;
   }
 
   function setView(mode, btn) {
-    document.querySelectorAll('.hud3d-btn').forEach(b => { if (b.textContent !== 'Auto-Orbit') b.classList.remove('active'); });
+    document.querySelectorAll('.hud3d-btn').forEach(b => { if (b.textContent !== 'Auto-Orbit' && !b.id.includes('expand')) b.classList.remove('active'); });
     if (btn) btn.classList.add('active');
-    if (mode === 'overview') cameraTarget = { pos: new THREE.Vector3(0, 4.8, 13.8), look: new THREE.Vector3(0, 0.4, 0) };
-    if (mode === 'side')     cameraTarget = { pos: new THREE.Vector3(-11.2, 3.0, 9.6), look: new THREE.Vector3(0.5, 0.5, 0) };
-    if (mode === 'top')      cameraTarget = { pos: new THREE.Vector3(0, 15.8, 5.0), look: new THREE.Vector3(0, 0, 0) };
+    if (mode === 'overview') cameraTarget = { pos: new THREE.Vector3(0, 4.9, 14.4), look: new THREE.Vector3(0, 0.35, 0) };
+    if (mode === 'side')     cameraTarget = { pos: new THREE.Vector3(-11.4, 2.8, 9.6), look: new THREE.Vector3(0.4, 0.4, 0) };
+    if (mode === 'top')      cameraTarget = { pos: new THREE.Vector3(0, 16.5, 4.6), look: new THREE.Vector3(0, 0, 0) };
   }
-
   function toggleOrbit(btn) {
-    autoOrbit = !autoOrbit;
-    controls.autoRotate = autoOrbit;
-    controls.autoRotateSpeed = 1.1;
+    autoOrbit = !autoOrbit; controls.autoRotate = autoOrbit; controls.autoRotateSpeed = 1.0;
     if (btn) btn.classList.toggle('active', autoOrbit);
   }
-
   function resize() {
-    const w = wrap.clientWidth || 640;
-    const h = wrap.clientHeight || 290;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    const w = wrap.clientWidth || 640, h = wrap.clientHeight || 320;
+    camera.aspect = w / h; camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
   }
   resize();
@@ -1220,87 +1755,76 @@ async function initChamber3D() {
     const dt = Math.max(0, Math.min(0.05, (now - lastT) / 1000));
     lastT = now;
 
-    // Gentle node rotations
-    agentMesh.rotation.y += dt * 0.6; agentMesh.rotation.x += dt * 0.25;
-    agentRing.rotation.z -= dt * 0.4;
-    mcpMesh.rotation.y -= dt * 0.55;
-    mcpShield.rotation.z += dt * (rugPullFlash > 0 ? 3.5 : 0.35);
-
+    agentMesh.rotation.y += dt * 0.55; agentMesh.rotation.x += dt * 0.2;
+    agentRing.rotation.z -= dt * 0.35;
+    mcpMesh.rotation.y -= dt * 0.5;
+    mcpShield.rotation.z += dt * (rugPullFlash > 0 ? 3.4 : 0.35);
     if (rugPullFlash > 0) {
-      rugPullFlash = Math.max(0, rugPullFlash - dt * 0.45);
+      rugPullFlash = Math.max(0, rugPullFlash - dt * 0.4);
       mcpShield.material.color.setHex(rugPullFlash > 0.15 ? 0xf43f5e : 0x10b981);
       mcpMat.emissive.setHex(rugPullFlash > 0.15 ? 0xe11d48 : 0x047857);
     }
 
-    // Smooth ambient packet stream
     for (let i = 0; i < ambCount; i++) {
-      ambProgress[i] = ((ambProgress[i] + dt * 0.11) % 1 + 1) % 1;
-      const p = fullCurve.getPointAt(ambProgress[i]);
-      dummy.position.copy(p);
+      ambProgress[i] = ((ambProgress[i] + dt * 0.09) % 1 + 1) % 1;
+      dummy.position.copy(fullCurve.getPointAt(ambProgress[i]));
       dummy.scale.setScalar(0.85 + Math.sin(now * 0.004 + i) * 0.15);
-      dummy.updateMatrix();
-      ambInst.setMatrixAt(i, dummy.matrix);
+      dummy.updateMatrix(); ambInst.setMatrixAt(i, dummy.matrix);
     }
     ambInst.instanceMatrix.needsUpdate = true;
 
-    // Smooth pillar emissive + floor pool lerping (+ breathing pulse on active block/pause pillar)
     for (let i = 0; i < pillars.length; i++) {
       const p = pillars[i];
-      const pulse = (i === activeStopIdx && activeStopMode !== 'idle') ? Math.sin(now * 0.0055) * 0.24 : 0;
+      if (p.spin) { p.mesh.rotation.y += dt * 0.45; p.edges.rotation.copy(p.mesh.rotation); }
+      const pulse = (i === activeStopIdx && activeStopMode !== 'idle') ? Math.sin(now * 0.0055) * 0.25 : 0;
       tmpColor.setHex(p.targetEmissive);
       p.baseMat.emissive.lerp(tmpColor, dt * 6);
       p.baseMat.emissiveIntensity += ((p.targetIntensity + pulse) - p.baseMat.emissiveIntensity) * dt * 6;
       p.poolMat.opacity += ((p.targetPool + pulse * 0.45) - p.poolMat.opacity) * dt * 6;
+      const expand = (i === activeStopIdx && activeStopMode !== 'idle') ? 1.08 + pulse * 0.12 : 1.0;
+      p.mesh.scale.setScalar(p.mesh.scale.x + (expand - p.mesh.scale.x) * dt * 6);
+      p.edges.scale.copy(p.mesh.scale);
       p.ring.scale.setScalar(1 + Math.sin(now * 0.004 + i * 0.6) * 0.04 + (pulse > 0 ? pulse * 0.22 : 0));
     }
 
-    // Active hero packet animation
     if (hero.active) {
       if (!hero.arrived) {
-        hero.t = Math.min(hero.maxT, hero.t + dt * 1.25);
+        hero.t = Math.min(hero.maxT, hero.t + dt * 0.65); // deliberate ~1.5s cinematic travel
         heroMesh.position.copy(fullCurve.getPointAt(hero.t));
-        heroMesh.scale.setScalar(1.0 + Math.sin(now * 0.02) * 0.14);
-
         const curIdx = Math.floor(hero.t * 9) - 1;
         for (let i = 0; i <= Math.min(curIdx, hero.stopIdx - 1); i++) setPillarState(i, 'pass');
-
         if (hero.t >= hero.maxT) {
-          hero.arrived = true;
-          hero.arriveAge = 0;
-          const isBlock = hero.status >= 400;
-          const isPause = hero.status === 202;
+          hero.arrived = true; hero.arriveAge = 0;
+          const isBlock = hero.status >= 400, isPause = hero.status === 202;
           setPillarState(hero.stopIdx, isBlock ? 'block' : (isPause ? 'pause' : 'pass'));
           shockRing.position.copy(isBlock || isPause ? pillars[hero.stopIdx].pos : mcpPos);
-          shockRing.position.y += isBlock || isPause ? 0.0 : 0.0;
           shockRing.material.color.setHex(isBlock ? 0xf43f5e : (isPause ? 0xf59e0b : 0x10b981));
           shockAge = 0;
           if (isBlock) {
             barrierMesh.position.copy(pillars[hero.stopIdx].pos);
-            barrierMesh.position.x -= 0.52;
-            barrierMesh.material.opacity = 0.48;
+            barrierMesh.position.x -= 0.56;
+            barrierMesh.material.opacity = 0.5;
           }
         }
       } else {
         hero.arriveAge += dt;
         if (hero.status === 202) {
-          heroMesh.position.y = pillars[hero.stopIdx].pos.y + Math.sin(now * 0.006) * 0.25 + 0.55;
-        } else if (hero.arriveAge > 1.0) {
-          heroMesh.visible = false;
-          hero.active = false;
+          heroMesh.position.y = pillars[hero.stopIdx].pos.y + Math.sin(now * 0.0055) * 0.24 + 0.62;
+        } else if (hero.arriveAge > 1.2) {
+          heroMesh.visible = false; hero.active = false;
         }
       }
     }
 
-    if (shockAge < 1.3) {
+    if (shockAge < 1.4) {
       shockAge += dt;
-      const k = shockAge / 1.3;
-      shockRing.scale.setScalar(1 + k * 7.5);
+      const k = shockAge / 1.4;
+      shockRing.scale.setScalar(1 + k * 8);
       shockRing.material.opacity = Math.max(0, (1 - k) * 0.85);
     }
-    if (barrierMesh.material.opacity > 0.01 && (!hero.arrived || hero.arriveAge > 0.9)) {
-      barrierMesh.material.opacity = Math.max(0, barrierMesh.material.opacity - dt * 0.55);
+    if (barrierMesh.material.opacity > 0.01 && (!hero.arrived || hero.arriveAge > 1.4)) {
+      barrierMesh.material.opacity = Math.max(0, barrierMesh.material.opacity - dt * 0.45);
     }
-
     if (cameraTarget) {
       camera.position.lerp(cameraTarget.pos, dt * 5);
       controls.target.lerp(cameraTarget.look, dt * 5);
@@ -1311,8 +1835,7 @@ async function initChamber3D() {
     renderer.render(scene, camera);
   }
   requestAnimationFrame(animate);
-
-  window.chamber3D = { triggerPacket, setView, toggleOrbit };
+  window.chamber3D = { triggerPacket, setView, toggleOrbit, resize };
 }
 
 initChamber3D();

@@ -92,20 +92,47 @@ class WebDemoHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/overview":
             metrics = parse_prometheus_metrics()
-            avg_lat = 0.0
-            counts = {"audit": 0, "hitl_pending": 0, "pins": 0}
+            avg_lat = p50_lat = p95_lat = p99_lat = 0.0
+            counts = {
+                "audit": 0,
+                "hitl_pending": 0,
+                "hitl_expired": 0,
+                "hitl_total": 0,
+                "pins": 0,
+            }
+            top_tools = []
             with psycopg.connect(PG_DSN) as conn:
                 counts["audit"] = conn.execute("SELECT count(*) FROM audit_logs").fetchone()[0]
-                counts["hitl_pending"] = conn.execute("SELECT count(*) FROM hitl_approvals WHERE status='PENDING'").fetchone()[0]
+                counts["hitl_pending"] = conn.execute(
+                    "SELECT count(*) FROM hitl_approvals WHERE status='PENDING' AND expires_at > NOW()"
+                ).fetchone()[0]
+                counts["hitl_expired"] = conn.execute(
+                    "SELECT count(*) FROM hitl_approvals WHERE status='PENDING' AND expires_at <= NOW()"
+                ).fetchone()[0]
+                counts["hitl_total"] = conn.execute("SELECT count(*) FROM hitl_approvals").fetchone()[0]
                 counts["pins"] = conn.execute("SELECT count(*) FROM manifest_pins").fetchone()[0]
-                avg_row = conn.execute("SELECT COALESCE(AVG(latency_ms), 0) FROM audit_logs").fetchone()[0]
-                avg_lat = float(avg_row or 0.0)
+                lat_row = conn.execute(
+                    "SELECT COALESCE(AVG(latency_ms), 0), "
+                    "COALESCE(PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY latency_ms), 0), "
+                    "COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms), 0), "
+                    "COALESCE(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY latency_ms), 0) "
+                    "FROM audit_logs"
+                ).fetchone()
+                avg_lat, p50_lat, p95_lat, p99_lat = (float(x or 0.0) for x in lat_row)
+                tool_rows = conn.execute(
+                    "SELECT COALESCE(NULLIF(tool_name, ''), NULLIF(method, ''), 'unknown') AS t, COUNT(*) AS c "
+                    "FROM audit_logs GROUP BY t ORDER BY c DESC LIMIT 6"
+                ).fetchall()
+                top_tools = [{"name": r[0], "count": r[1]} for r in tool_rows]
             self._send_json(
                 200,
                 {
                     "metrics": metrics,
                     "avg_latency_ms": avg_lat,
+                    "percentiles_ms": {"p50": p50_lat, "p95": p95_lat, "p99": p99_lat, "avg": avg_lat},
                     "counts": counts,
+                    "top_tools": top_tools,
+                    "last_updated": time.strftime("%H:%M:%S"),
                     "services": [
                         {"name": "Go Gateway", "port": ":8080", "up": port_up(8080)},
                         {"name": "Python Sidecar", "port": ":8090", "up": port_up(8090)},
@@ -120,8 +147,9 @@ class WebDemoHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/audit":
             with psycopg.connect(PG_DSN) as conn:
                 rows = conn.execute(
-                    "SELECT id, tenant_id, subject, role, decision, status_code, latency_ms, to_char(created_at, 'HH24:MI:SS') "
-                    "FROM audit_logs ORDER BY id DESC LIMIT 50"
+                    "SELECT id, tenant_id, subject, role, method, tool_name, decision, status_code, reason, latency_ms, "
+                    "to_char(created_at, 'HH24:MI:SS'), to_char(created_at, 'YYYY-MM-DD HH24:MI:SS TZ') "
+                    "FROM audit_logs ORDER BY id DESC LIMIT 100"
                 ).fetchall()
             self._send_json(
                 200,
@@ -131,10 +159,14 @@ class WebDemoHandler(BaseHTTPRequestHandler):
                         "tenant_id": r[1],
                         "subject": r[2],
                         "role": r[3],
-                        "decision": r[4],
-                        "status_code": r[5],
-                        "latency_ms": r[6],
-                        "created_at": r[7],
+                        "method": r[4],
+                        "tool_name": r[5],
+                        "decision": r[6],
+                        "status_code": r[7],
+                        "reason": r[8],
+                        "latency_ms": r[9],
+                        "created_at": r[10],
+                        "full_ts": r[11],
                     }
                     for r in rows
                 ],
@@ -144,18 +176,30 @@ class WebDemoHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/hitl":
             with psycopg.connect(PG_DSN) as conn:
                 rows = conn.execute(
-                    "SELECT id, subject, tool_name, payload_hash, status, reviewed_by FROM hitl_approvals ORDER BY created_at DESC LIMIT 25"
+                    "SELECT id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by, "
+                    "to_char(expires_at, 'YYYY-MM-DD HH24:MI:SS'), "
+                    "(status = 'PENDING' AND expires_at <= NOW()) AS is_expired, "
+                    "EXTRACT(EPOCH FROM (expires_at - NOW()))::INT AS secs_left, "
+                    "to_char(created_at, 'YYYY-MM-DD HH24:MI:SS') "
+                    "FROM hitl_approvals ORDER BY created_at DESC LIMIT 40"
                 ).fetchall()
             self._send_json(
                 200,
                 [
                     {
                         "id": r[0],
-                        "subject": r[1],
-                        "tool_name": r[2],
-                        "payload_hash": r[3],
-                        "status": r[4],
-                        "reviewed_by": r[5],
+                        "tenant_id": r[1],
+                        "subject": r[2],
+                        "tool_name": r[3],
+                        "payload_hash": r[4],
+                        "status": "EXPIRED" if r[9] else r[5],
+                        "raw_status": r[5],
+                        "reason": r[6],
+                        "reviewed_by": r[7],
+                        "expires_at": r[8],
+                        "is_expired": bool(r[9]),
+                        "secs_left": max(0, int(r[10] or 0)),
+                        "created_at": r[11],
                     }
                     for r in rows
                 ],
