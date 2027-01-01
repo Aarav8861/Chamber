@@ -135,19 +135,31 @@ class WebDemoHandler(BaseHTTPRequestHandler):
                     "GROUP BY tool_name ORDER BY c DESC LIMIT 6"
                 ).fetchall()
                 top_tools = [{"name": r[0], "count": r[1]} for r in tool_rows]
+                tool_attributed_total = conn.execute(
+                    "SELECT count(*) FROM audit_logs WHERE tool_name <> '' AND tool_name NOT LIKE '/%'"
+                ).fetchone()[0]
                 ep_rows = conn.execute(
                     "SELECT COALESCE(NULLIF(substring(reason FROM '(/mcp[^ ]*)'), ''), "
                     "CASE WHEN tool_name LIKE '/%' THEN tool_name ELSE '/mcp' END) AS ep, COUNT(*) AS c "
                     "FROM audit_logs GROUP BY ep ORDER BY c DESC LIMIT 6"
                 ).fetchall()
                 top_endpoints = [{"name": r[0], "count": r[1]} for r in ep_rows]
+                # Continuous 15-minute UTC timeline (including zero-request minutes!)
                 tl_rows = conn.execute(
-                    "SELECT to_char(date_trunc('minute', created_at), 'HH24:MI') AS bucket, "
-                    "SUM(CASE WHEN decision = 'ALLOW' THEN 1 ELSE 0 END) AS allow_c, "
-                    "SUM(CASE WHEN decision = 'BLOCK' THEN 1 ELSE 0 END) AS block_c, "
-                    "SUM(CASE WHEN decision = 'HITL_PAUSE' THEN 1 ELSE 0 END) AS hitl_c "
-                    "FROM audit_logs WHERE created_at >= NOW() - INTERVAL '30 minutes' "
-                    "GROUP BY date_trunc('minute', created_at) ORDER BY date_trunc('minute', created_at) ASC LIMIT 20"
+                    "WITH series AS ("
+                    "  SELECT generate_series("
+                    "    date_trunc('minute', NOW() AT TIME ZONE 'UTC') - INTERVAL '14 minutes',"
+                    "    date_trunc('minute', NOW() AT TIME ZONE 'UTC'),"
+                    "    INTERVAL '1 minute'"
+                    "  ) AS m"
+                    ") "
+                    "SELECT to_char(s.m, 'HH24:MI') AS bucket, "
+                    "COALESCE(SUM(CASE WHEN a.decision = 'ALLOW' THEN 1 ELSE 0 END), 0) AS allow_c, "
+                    "COALESCE(SUM(CASE WHEN a.decision = 'BLOCK' THEN 1 ELSE 0 END), 0) AS block_c, "
+                    "COALESCE(SUM(CASE WHEN a.decision = 'HITL_PAUSE' THEN 1 ELSE 0 END), 0) AS hitl_c "
+                    "FROM series s "
+                    "LEFT JOIN audit_logs a ON date_trunc('minute', a.created_at AT TIME ZONE 'UTC') = s.m "
+                    "GROUP BY s.m ORDER BY s.m ASC"
                 ).fetchall()
                 timeline = [{"time": r[0], "allow": int(r[1] or 0), "block": int(r[2] or 0), "hitl": int(r[3] or 0)} for r in tl_rows]
             self._send_json(
@@ -158,6 +170,7 @@ class WebDemoHandler(BaseHTTPRequestHandler):
                     "percentiles_ms": {"p50": p50_lat, "p95": p95_lat, "p99": p99_lat, "avg": avg_lat},
                     "counts": counts,
                     "top_tools": top_tools,
+                    "tool_coverage": {"attributed": tool_attributed_total, "total": counts["audit"]},
                     "top_endpoints": top_endpoints,
                     "timeline": timeline,
                     "last_updated": time.strftime("%H:%M:%S"),
