@@ -2,13 +2,19 @@
 
 **C**ircuit-breaking **H**ardened **A**gent **M**CP **B**oundary & **E**nforcement **R**outer
 
-CHAMBER is a horizontally scalable, protocol-native security proxy and **enterprise control plane** for **Model Context Protocol (MCP)** AI agents. It sits between any AI agent/client and upstream MCP tool servers to enforce zero-trust auth, policy, rate limits, SQL tenant isolation, secret redaction, prompt-injection defense, manifest pinning, and Human-in-the-Loop (HITL) approvals—with **zero-restart hot-reloadable per-tenant configuration** and a live **Control Plane Dashboard**.
+**What happens after an AI agent decides to delete a user, query a database, or call an external tool?**
 
-Built with a low-latency **Go** hot path (embedded OPA Rego v1, Redis Lua circuit breakers, PostgreSQL persistence, Prometheus metrics) and a **Python FastAPI** semantic/ML sidecar (`sqlglot` AST rewriting, PII/secret redaction, prompt-injection detection, and Layer-2 semantic tool-risk scoring).
+**CHAMBER** is an open-source security gateway and engineering project for **Model Context Protocol (MCP)** AI agents. It sits between any AI agent/client and upstream MCP tool servers to enforce authentication, access policies, rate limits, SQL tenant isolation, secret redaction, prompt-injection scanning, manifest pinning, and single-use Human-in-the-Loop (HITL) approvals—with live per-tenant configuration and an interactive 3D WebGL dashboard.
+
+![CHAMBER 3D Security Pipeline Dashboard](docs/chamber-3d-dashboard.png)
+
+> **Status note:** CHAMBER is an independent open-source engineering project built to explore MCP agent security and gateway architecture. It has **not** undergone an independent third-party security audit and does not yet publish reproducible load benchmarks.
 
 ---
 
 ## Architecture
+
+CHAMBER uses a two-process design: a **Go** gateway (`:8080`) for protocol validation, auth, RBAC, rate limiting, approvals, proxying, and manifest pinning, plus a **Python FastAPI** sidecar (`:8090`) for SQL AST parsing/rewriting, PII/secret redaction, semantic tool-risk scoring, and prompt-injection checks.
 
 ```mermaid
 flowchart LR
@@ -17,7 +23,7 @@ flowchart LR
     AUTH --> AUDIT["03 Async AuditLogger<br/>(PostgreSQL)"]
     AUDIT --> OPA["04 Embedded OPA Rego v1<br/>(403, 50ms Timeout, No http.send)"]
     OPA --> CB["05 Redis Lua Breaker<br/>(Sliding Window + 3-State CB, 429 + Retry-After)"]
-    CB --> HITL["06 Hybrid HITL Gate<br/>(Patterns + Layer-2 AI Risk, 202 Accepted)"]
+    CB --> HITL["06 Hybrid HITL Gate<br/>(Patterns + Layer-2 Risk Score, 202 Accepted)"]
     HITL --> PY["07 Python AI / AST Sidecar<br/>(sqlglot Tenant Rewrite + Injection + PII)"]
     PY --> PROXY["08 Multi-Upstream Router & Pin<br/>(Dialer.Control SSRF Lock, SHA-256 Pin 409)"]
     PROXY -->|"MCP JSON-RPC / SSE"| MCP["Upstream MCP Servers<br/>(/mcp, /mcp/{name})"]
@@ -25,34 +31,31 @@ flowchart LR
 
 ---
 
-## Key Features (v2.1)
+## Key Capabilities
 
-- **Multi-Upstream MCP Routing (`/mcp/{name}`):** Dynamically register and remove upstream MCP servers in PostgreSQL via the Control Plane API/UI without restarting the gateway.
-- **Zero-Restart Live Tenant Config (10s TTL Cache):** All 8 per-tenant knobs apply live across Go and Python with zero restarts:
-  - Rate limit (`budget_max_calls`, `budget_window_sec`) with standard `Retry-After` headers on HTTP `429`
+- **Single-Use Human-in-the-Loop (HITL) Approvals:** High-risk calls pause with `202 Accepted` and create a PostgreSQL ticket (`15m` TTL) bound to the caller and SHA-256 payload hash. Approving executes the request **once** (`APPROVED -> CONSUMED`); replaying the same approval returns `403`.
+- **Hybrid Tool-Risk Detection:** Combines deterministic glob patterns (`delete_*`, `drop_*`, `transfer_funds`) with a Python semantic risk scorer (`sidecar/guardrails/risk_scorer.py`) that flags unknown destructive tool names (e.g., `purge_account`) for approval.
+- **Zero-Restart Live Tenant Config (`10s` TTL cache):** 8 per-tenant settings apply live across Go and Python without restarting the gateway:
+  - Rate limit (`budget_max_calls`, `budget_window_sec`) with `Retry-After` headers on HTTP `429`
   - HITL high-risk tool patterns (`hitl_tools`)
   - SQL guardrails (`sql_max_limit`, `tenant_column`, `allowed_tables`)
-  - Response protection (`enable_pii_redaction`, `injection_threshold` — thread-safe per-request override)
-- **Hybrid 2-Layer HITL Approvals:**
-  - *Layer 1 (Deterministic):* Glob pattern matching (`delete_*`, `drop_*`, `transfer_funds`)
-  - *Layer 2 (Semantic Risk Scorer):* Flags unknown destructive tools (e.g., `purge_account`, `revoke_all_keys`) for human review (`202 Accepted`, `15m` TTL, tenant-scoped admin RBAC, caller + SHA-256 payload binding, atomic single-use consume)
-- **Enterprise AuthN:** Supports both **OAuth 2.1 / OIDC JWKS** (`RS256` / `ES256` via `CHAMBER_JWKS_URL`) and HS256 JWTs with strict `aud` binding and `Authorization` header stripping.
-- **Interactive Control Plane Dashboard (`http://127.0.0.1:8095`):**
-  - 10 one-click **Attack Lab** scenarios with live 8-stage pipeline trace
-  - **Audit Trail** with CSV/JSON compliance export
-  - **HITL Queue** with one-click Approve, Execute Once, Replay Attack test (`403`), and Deny
-  - **Manifest Pins** inspector for canonical SHA-256 rug-pull detection
-  - **Settings & Servers** tab with live tenant config, dynamic MCP registry, **OPA Rego Dry-Run Tester**, and **HITL Webhook Alert Tester**
-- **Production Packaging:** `Dockerfile`, `sidecar/Dockerfile`, `docker-compose.yml`, and Kubernetes Helm chart under `deploy/helm/chamber/`.
+  - Response protection (`enable_pii_redaction`, `injection_threshold` — passed per request)
+- **Dynamic Multi-Upstream Routing (`/mcp/{name}`):** Register and remove upstream MCP servers in PostgreSQL via the Admin API or dashboard.
+- **Flexible AuthN:** Supports **OAuth 2.1 / OIDC JWKS** (`RS256` / `ES256` via `CHAMBER_JWKS_URL`) or **HS256 JWT** with `aud` binding and `Authorization` header stripping before upstream forwarding.
+- **Interactive 3D Dashboard (`http://127.0.0.1:8095`):**
+  - WebGL 3D pipeline twin (Three.js + `OrbitControls`) with clickable pillar inspector cards
+  - 10 simulated scenarios (including `8. High-Risk delete_user` + `Replay` test) and a one-click `Run Full 10-Step Demo` mode
+  - **Audit Trail** (CSV/JSON export), **HITL Queue**, **Manifest Pins**, **Metrics & Latency**, **OPA Dry-Run Tester**, and **Webhook Alert Tester**
+- **Deployment Packaging:** `Dockerfile`, `sidecar/Dockerfile`, `docker-compose.yml`, and a starter Kubernetes Helm chart under `deploy/helm/chamber/`.
 
 ---
 
 ## Threat Model & Protections
 
-| Threat / Failure Mode | How CHAMBER Stops It | Implementation |
+| Threat / Failure Mode | How CHAMBER Handles It | Implementation |
 | :--- | :--- | :--- |
 | **DNS Rebinding & Batch Smuggling** | Strict `Origin` allowlist (`403`), `Mcp-Method`/`Mcp-Name` body integrity (`400`/`-32020`), JSON-RPC array batch rejection | [transport.go](internal/security/transport.go) |
-| **SSRF & Metadata Theft (`169.254.169.254`)** | Socket-level `net.Dialer.Control` IP validation defeating TOCTOU DNS rebinding + CGNAT `100.64.0.0/10` block | [transport.go](internal/security/transport.go) |
+| **SSRF & Metadata Access (`169.254.169.254`)** | Socket-level `net.Dialer.Control` IP validation defeating TOCTOU DNS rebinding + CGNAT `100.64.0.0/10` block | [transport.go](internal/security/transport.go) |
 | **MCP Rug Pulls & Tool Poisoning** | Canonical full-object SHA-256 manifest pinning (`409`) + invisible zero-width/Tag Unicode & injection scan (`403`) | [manifest.go](internal/security/manifest.go) |
 | **Token Confusion & Passthrough** | OAuth 2.1 JWKS (`RS256`/`ES256`) or HS256 JWT with `aud` binding (`401`) and `Authorization` stripping before upstream forwarding | [jwt.go](internal/auth/jwt.go), [jwks.go](internal/auth/jwks.go) |
 | **Over-Privileged Agents** | Zero-trust embedded Rego v1 (`default allow := false`), `50ms` timeout, `http.send` disabled (`403`) | [opa.go](internal/policy/opa.go), [chamber.rego](policies/chamber.rego) |
@@ -60,17 +63,25 @@ flowchart LR
 | **SQLi, `WITH ... DELETE` CTEs & Cross-Tenant Leaks** | `sqlglot` multi-scope AST parser blocking DML/DDL CTEs, enforcing `allowed_tables`, wrapping `WHERE`, injecting `<table>.<tenant_column>`, clamping `LIMIT` | [sql_guard.py](sidecar/guardrails/sql_guard.py) |
 | **Paraphrased Tool Poisoning & Shadowing** | Per-request thread-safe calibrated intent scorer + optional local ONNX `protectai/deberta-v3-base-prompt-injection-v2` (`CHAMBER_ENABLE_ONNX=true`) | [injection_detector.py](sidecar/guardrails/injection_detector.py) |
 | **Secret & PII Leakage in Tool Outputs** | Scrubs AWS keys, GitHub/OpenAI tokens, JWTs, PEM private keys, DB URIs, emails, and SSNs (toggleable live per tenant) | [pii_redactor.py](sidecar/guardrails/pii_redactor.py) |
-| **Unapproved Destructive Actions** | Hybrid 2-layer HITL pause (`202`), tenant-scoped admin `/approve`, `15m` TTL, caller + SHA-256 payload binding, single-use consume | [middleware.go](internal/hitl/middleware.go), [risk_scorer.py](sidecar/guardrails/risk_scorer.py) |
+| **Unapproved or Replayed Destructive Actions** | Hybrid 2-layer HITL pause (`202`), tenant-scoped admin `/approve`, `15m` TTL, caller + SHA-256 payload binding, atomic single-use consume | [middleware.go](internal/hitl/middleware.go), [risk_scorer.py](sidecar/guardrails/risk_scorer.py) |
+
+---
+
+## Prerequisites
+
+- **Go** 1.22+ (tested on Go 1.27)
+- **Python** 3.11+ (tested on Python 3.13)
+- **Docker Desktop** (for PostgreSQL 16 and Redis 7)
 
 ---
 
 ## Quickstart
 
 ### Option A — Full Interactive Demo & Dashboard (Fastest)
-Starts Mock MCP (`:9000`), Python Sidecar (`:8090`), Go Gateway (`:8080`), and the Web Control Plane (`http://127.0.0.1:8095`) in one command:
+Starts a mock MCP server (`:9000`), Python sidecar (`:8090`), Go gateway (`:8080`), and the 3D dashboard (`http://127.0.0.1:8095`) together:
 
 ```powershell
-# 1. Start Redis & PostgreSQL (requires Docker Desktop)
+# 1. Start Redis & PostgreSQL
 docker compose up -d
 
 # 2. Set up Python sidecar virtualenv (first time only)
@@ -92,34 +103,49 @@ cd sidecar; .\.venv\Scripts\uvicorn server:app --host 127.0.0.1 --port 8090
 copy .env.example .env
 go run ./cmd/chamber
 ```
-* Health check: `GET http://localhost:8080/healthz`
-* Prometheus metrics: `GET http://localhost:8080/metrics`
+- Health check: `GET http://localhost:8080/healthz`
+- Prometheus metrics: `GET http://localhost:8080/metrics`
 
 ---
 
-## Interactive Demo Walkthrough (2 Minutes)
-1. **Overview & Lab** — Click **`1. Clean tools/list`** (`200`), then **`2. Evil Website Origin`** (`403`), **`6. Trojan-Horse SQL CTE`** (`403`), and **`7. Safe SQL + AWS Key Leak`** (`200` with tenant rewrite + `[REDACTED_AWS_KEY]`).
-2. **HITL Pause & Replay Protection** — Click **`8. High-Risk delete_user`** (`202`), click **Approve as Admin & Execute Once**, then click **Test Replay Attack (`403`)**.
-3. **Runaway Loop & `Retry-After`** — Click **`9. Runaway Agent Loop`** (`429`, `Retry-After: 30s`).
-4. **MCP Rug Pull Defense** — Click **`10. Server Rug Pull`** (`409 Conflict` against the pinned SHA-256 hash in **Manifest Pins**).
-5. **Live Zero-Restart Config** — Open **Settings & Servers**, change `sql_max_limit` from `50` to `10` (or toggle PII redaction off), click **Save Live Config**, and re-run **`7. Safe SQL + AWS Key Leak`** to see the change take effect immediately.
+## Demo Walkthrough
+
+- **Single-use approval & replay protection:** Click **`8. High-Risk delete_user`** (`202`) → **Approve as Admin & Execute Once** (`200`) → open **HITL Queue** → click **Replay** on the `CONSUMED` ticket (`403`).
+- **SQL AST rewriting & secret redaction:** Click **`6. Trojan-Horse SQL CTE`** (`403`) vs. **`7. Safe SQL + AWS Key Leak`** (`200` with tenant filter, `LIMIT`, and `[REDACTED_AWS_KEY]`).
+- **Runaway loops & rug pulls:** Click **`9. Runaway Agent Loop`** (`429` + `Retry-After`) and **`10. Server Rug Pull`** (`409 Conflict`).
+- **Live config changes:** Open **Settings & Servers**, edit any of the 8 settings, click **Save Live Config**, and re-run a scenario to observe the updated enforcement.
 
 ---
 
 ## Testing & Benchmarks
 
+- **Go test suite (10 packages with tests):** Covers JWT/JWKS auth, OPA policy enforcement, sliding-window rate limiting & circuit-breaker recovery (`miniredis`), HITL lifecycle & RBAC, manifest pinning, multi-upstream routing, SSRF/transport checks, proxy SSE handling, metrics, and sidecar client logic.
+- **Python test suite (114 tests):** Covers unit, FastAPI server, SQL AST bypasses, PII/secret redaction, cross-server tool shadowing, and adversarial prompt-injection cases.
+
 ```powershell
-# Go static analysis, unit & integration tests (10 packages)
+# Go static analysis & tests
 go vet ./...
 go test ./...
 
-# Python unit, server & adversarial red-team suite (114 tests)
+# Python test suite (114 tests)
 cd sidecar
 .\.venv\Scripts\python.exe -m pytest -v
 
-# k6 load benchmark (requires k6 CLI + running gateway)
+# k6 load benchmark script (requires k6 CLI + running gateway)
 k6 run benchmarks/k6_mcp_load.js
 ```
+
+---
+
+## Known Limitations & Trade-Offs
+
+- **Single global webhook target:** Real HITL webhook alerts currently read `CHAMBER_HITL_WEBHOOK_URL` rather than per-tenant notification channels (Slack / Teams / Email / HMAC-signed webhooks). The dashboard's **Webhook Alert Tester** validates URLs on demand.
+- **10-second config cache TTL:** Per-tenant config updates propagate within 10 seconds per gateway instance; multi-node deployments would benefit from Redis Pub/Sub cache invalidation for near-instant propagation.
+- **Approval consumption vs. exactly-once execution:** Single-use HITL tickets prevent reusing an approval after consumption, but if an approved upstream call succeeds and the network response is lost, safe retries still require upstream idempotency keys.
+- **Benchmarks & ONNX latency:** `benchmarks/k6_mcp_load.js` and the optional `CHAMBER_ENABLE_ONNX=true` `DeBERTa-v3` hook are included, but reproducible p95/p99 CPU vs. GPU benchmark results are not yet published.
+- **Demo defaults:** `demo/web_demo.py` uses synthetic data (`acme`, mock user `42`, local dev passwords) strictly for local exploration.
+
+---
 
 ## License
 MIT — see [LICENSE](LICENSE).
