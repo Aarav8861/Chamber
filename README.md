@@ -1,5 +1,8 @@
 # CHAMBER
 
+[![CHAMBER CI](https://github.com/Aarav8861/Chamber/actions/workflows/ci.yml/badge.svg)](https://github.com/Aarav8861/Chamber/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 **C**ircuit-breaking **H**ardened **A**gent **M**CP **B**oundary & **E**nforcement **R**outer
 
 **What happens after an AI agent decides to delete a user, query a database, or call an external tool?**
@@ -135,6 +138,16 @@ cd sidecar
 k6 run benchmarks/k6_mcp_load.js
 ```
 
+### Local Micro-Benchmark (Single-Machine Dev Stack)
+Measured sequentially over loopback (`127.0.0.1`) against the running demo stack (Windows, Go gateway `:8080`, Python FastAPI sidecar `:8090`, Docker PostgreSQL 16 + Redis 7, mock MCP `:9000`, 5 warm-up requests excluded). These numbers illustrate the cost difference between the Go-only hot path and requests that cross the Python sidecar—**not** multi-node production capacity.
+
+| Path | Layers Exercised | Samples | p50 | p95 | Mean |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| `GET /healthz` | Go HTTP server | 60 | 0.57 ms | 1.00 ms | 1.38 ms |
+| `Origin` block (`403`) | TransportGuard | 60 | 0.61 ms | 0.90 ms | 0.65 ms |
+| OPA deny (`403`) | TransportGuard + JWT + async Audit + embedded OPA | 60 | 0.86 ms | 1.37 ms | 0.93 ms |
+| SQL rewrite + PII redact (`200`) | Full Go pipeline + Redis Lua + HITL + Python `sqlglot` + mock MCP + PII redactor | 40 | 9.89 ms | 11.74 ms | 10.12 ms |
+
 ---
 
 ## Known Limitations & Trade-Offs
@@ -142,7 +155,7 @@ k6 run benchmarks/k6_mcp_load.js
 - **Single global webhook target:** Real HITL webhook alerts currently read `CHAMBER_HITL_WEBHOOK_URL` rather than per-tenant notification channels (Slack / Teams / Email / HMAC-signed webhooks). The dashboard's **Webhook Alert Tester** validates URLs on demand.
 - **10-second config cache TTL:** Per-tenant config updates propagate within 10 seconds per gateway instance; multi-node deployments would benefit from Redis Pub/Sub cache invalidation for near-instant propagation.
 - **Approval consumption vs. exactly-once execution:** Single-use HITL tickets prevent reusing an approval after consumption, but if an approved upstream call succeeds and the network response is lost, safe retries still require upstream idempotency keys.
-- **Benchmarks & ONNX latency:** `benchmarks/k6_mcp_load.js` and the optional `CHAMBER_ENABLE_ONNX=true` `DeBERTa-v3` hook are included, but reproducible p95/p99 CPU vs. GPU benchmark results are not yet published.
+- **Multi-VU & ONNX benchmarks pending:** Single-machine sequential loopback numbers are reported above. Multi-VU `k6` load tests and `CHAMBER_ENABLE_ONNX=true` `DeBERTa-v3` CPU vs. GPU benchmarks are not yet published.
 - **Demo defaults:** `demo/web_demo.py` uses synthetic data (`acme`, mock user `42`, local dev passwords) strictly for local exploration.
 
 ---
