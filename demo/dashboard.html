@@ -219,34 +219,76 @@
   .pnode.pause { background: var(--amber-bg); border-color: var(--amber); }
   .pnode.pause .pstate { color: #FCD34D; }
 
-  /* Presentation Controls Bar (only visible in Presentation Mode) */
+  /* Presentation Controls Bar (sticky bottom inside viewport) */
   .pres-bar { display: none; }
   .pres-headline { display: none; }
+  .pres-brand { display: none; }
+  .pres-req-card { display: none; }
 
   body.presentation-mode .sidebar,
   body.presentation-mode .kpis,
   body.presentation-mode .lower-grid,
   body.presentation-mode .recent-card,
-  body.presentation-mode .topbar .sub,
+  body.presentation-mode .topbar,
   body.presentation-mode #resetTopBtn,
   body.presentation-mode #refreshTopBtn,
   body.presentation-mode #autoDemoBtn { display: none !important; }
-  body.presentation-mode .main { padding: 14px 20px 18px; max-width: 1440px; margin: 0 auto; }
-  body.presentation-mode .pres-headline {
-    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
-    margin-bottom: 10px;
+  body.presentation-mode .main {
+    padding: 12px 20px 76px;
+    max-width: 1440px;
+    margin: 0 auto;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
   }
-  body.presentation-mode .pres-title { font-size: clamp(24px, 3.2vw, 38px); font-weight: 800; letter-spacing: -.02em; color: #F8FAFC; margin: 0; line-height: 1.1; }
-  body.presentation-mode .pres-sub { font-size: clamp(14px, 1.5vw, 17px); color: #CBD5E1; margin-top: 4px; }
-  body.presentation-mode .pres-step-badge { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--cyan); background: rgba(34,211,238,.12); border: 1px solid rgba(34,211,238,.35); padding: 6px 12px; border-radius: 99px; white-space: nowrap; }
-  body.presentation-mode .stage3d-wrap { height: clamp(320px, 50vh, 490px); }
-  body.presentation-mode .decision-banner { padding: 15px 20px; }
-  body.presentation-mode .db-title { font-size: 19px; }
+  body.presentation-mode .pres-brand {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  body.presentation-mode .pres-headline {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  body.presentation-mode .pres-title { font-size: clamp(22px, 2.8vw, 34px); font-weight: 800; letter-spacing: -.02em; color: #F8FAFC; margin: 0; line-height: 1.1; }
+  body.presentation-mode .pres-sub { font-size: clamp(13px, 1.3vw, 15.5px); color: #CBD5E1; margin-top: 3px; }
+  body.presentation-mode .pres-step-badge { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--cyan); background: rgba(34,211,238,.12); border: 1px solid rgba(34,211,238,.35); padding: 5px 11px; border-radius: 99px; white-space: nowrap; }
+  body.presentation-mode .hero-card { margin-bottom: 10px; padding: 10px 12px 12px; }
+  body.presentation-mode .stage3d-wrap { height: clamp(235px, 38vh, 360px); }
+  body.presentation-mode .decision-banner { padding: 11px 16px; margin-top: 8px; }
+  body.presentation-mode .db-title { font-size: 16.5px; }
+  body.presentation-mode .pipe-wrap { margin-top: 8px; }
   body.presentation-mode .pres-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-    margin-top: 12px; padding: 10px 14px; background: var(--card); border: 1px solid var(--border); border-radius: 11px;
+    padding: 10px 20px; background: rgba(7,11,20,.94); backdrop-filter: blur(12px);
+    border-top: 1px solid var(--border);
   }
   body.presentation-mode .pres-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  body.presentation-mode.clean-recording .hud3d-btns,
+  body.presentation-mode.clean-recording .hud3d-bottom,
+  body.presentation-mode.clean-recording #presNote,
+  body.presentation-mode.clean-recording #presAspectBtns { display: none !important; }
+  body.presentation-mode.aspect-45 .main { max-width: 720px; }
+  body.presentation-mode.aspect-45 .stage3d-wrap { height: 320px; }
+  body.presentation-mode.aspect-45 .pres-req-card,
+  body.presentation-mode.aspect-916 .pres-req-card {
+    display: block; margin-top: 10px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 11px; padding: 14px 16px;
+  }
+  body.presentation-mode.aspect-916 .main { max-width: 460px; }
+  body.presentation-mode.aspect-916 .stage3d-wrap { height: 240px; }
+  body.presentation-mode.aspect-916 .pipe-wrap { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  .pres-progress { display: flex; align-items: center; gap: 5px; }
+  .pres-dot { width: 22px; height: 5px; border-radius: 99px; background: #1E2C4A; cursor: pointer; transition: .15s; }
+  .pres-dot.active { background: var(--cyan); width: 32px; }
+  .pres-dot.done { background: var(--emerald); }
+
+  /* Animated Compare step highlight */
+  .cmp-node { opacity: .4; transform: translateY(4px); transition: opacity .35s ease, transform .35s ease, box-shadow .35s ease; }
+  .cmp-node.lit { opacity: 1; transform: translateY(0); }
+  .cmp-node.lit.danger { box-shadow: 0 0 18px rgba(244,63,94,.28); }
+  .cmp-node.lit.safe { box-shadow: 0 0 18px rgba(16,185,129,.28); }
 
   /* Lower 2-column grid (Scenarios | Decision Inspector) */
   .lower-grid { display: grid; grid-template-columns: 1.05fr 1.25fr; gap: 14px; margin-bottom: 14px; }
@@ -501,11 +543,31 @@
 
     <!-- TAB 1: LIVE PIPELINE -->
     <section class="tab active" id="tab-overview">
+      <!-- Branded Presentation Header (always visible inside Presentation Mode) -->
+      <div class="pres-brand">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <svg width="28" height="28" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M20 2L35 10.5V29.5L20 38L5 29.5V10.5L20 2Z" fill="#0F1B33" stroke="#22D3EE" stroke-width="2.5"/><path d="M20 9L28 13.8V26.2L20 31L12 26.2V13.8L20 9Z" fill="rgba(34,211,238,0.14)" stroke="#22D3EE" stroke-width="1.6"/><circle cx="20" cy="20" r="3.6" fill="#10B981"/></svg>
+          <div>
+            <div style="font-weight:800;font-size:14px;letter-spacing:.09em;">CHAMBER <span style="color:var(--cyan);font-weight:600;font-family:var(--mono);font-size:11px;margin-left:6px;">INTERACTIVE DEMO</span></div>
+            <div style="font-size:11px;color:var(--muted);">MCP Security Gateway · Synthetic mock environment</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <div id="presAspectBtns" style="display:flex;gap:4px;">
+            <button class="chip-btn active" onclick="setPresAspect('169', this)">16:9</button>
+            <button class="chip-btn" onclick="setPresAspect('45', this)">4:5 LinkedIn</button>
+            <button class="chip-btn" onclick="setPresAspect('916', this)">9:16 Mobile</button>
+          </div>
+          <button class="chip-btn" id="cleanRecBtn" onclick="toggleCleanRecording()" title="Shortcut: H">Clean Mode (H)</button>
+          <button class="btn-sm" onclick="togglePresentationMode()">&#10005; Exit</button>
+        </div>
+      </div>
+
       <!-- Presentation Mode Headline -->
       <div class="pres-headline">
         <div>
-          <h1 class="pres-title" id="presTitle">Can an AI agent delete a user?</h1>
-          <div class="pres-sub" id="presSub">Every tool call flows through CHAMBER before touching an upstream MCP server.</div>
+          <h1 class="pres-title" id="presTitle">Human approval required</h1>
+          <div class="pres-sub" id="presSub">Preview — an AI agent wants to delete mock user #42. Click Start Scenario to run live.</div>
         </div>
         <div class="pres-step-badge" id="presStepBadge">DEMO 01 / 06</div>
       </div>
@@ -520,6 +582,7 @@
               <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.setView('side', this)">Side</button>
               <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.setView('top', this)">Top</button>
               <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.toggleOrbit(this)">Auto-Orbit</button>
+              <button class="hud3d-btn" onclick="window.chamber3D && window.chamber3D.resetView()">Reset View</button>
               <button class="hud3d-btn" onclick="toggleExpand3D()" id="expand3dBtn">&#9974; Expand</button>
             </div>
           </div>
@@ -568,14 +631,27 @@
         </div>
       </div>
 
-      <!-- Presentation Mode Transport Bar -->
+      <!-- Extra Request Context Card for 4:5 LinkedIn & 9:16 Mobile Presentation Layouts -->
+      <div class="pres-req-card" id="presReqCard">
+        <div style="font-size:11px;font-weight:700;color:var(--cyan);letter-spacing:.06em;margin-bottom:6px;">ACTIVE TOOL REQUEST (SYNTHETIC)</div>
+        <div style="display:grid;grid-template-columns:110px 1fr;gap:5px 10px;font-size:13.5px;">
+          <span style="color:var(--muted);">Tool</span><span class="mono" id="prcTool">delete_user</span>
+          <span style="color:var(--muted);">Target</span><span id="prcTarget">Mock user #42</span>
+          <span style="color:var(--muted);">Requester</span><span class="mono" id="prcReq">payments-agent-01</span>
+          <span style="color:var(--muted);">Reviewer</span><span class="mono">sec-admin (separate identity)</span>
+        </div>
+      </div>
+
+      <!-- Sticky Presentation Mode Transport Bar -->
       <div class="pres-bar">
         <div class="pres-controls">
-          <button class="btn-sm" onclick="presPrev()">&#9664; Previous</button>
-          <button class="btn-sm primary" id="presPlayBtn" onclick="presTogglePlay()">&#9654; Play Guided Story</button>
+          <button class="btn-sm" onclick="presPrev()">&#9664; Prev</button>
+          <button class="btn-sm primary" id="presRunBtn" onclick="runPresStep(presIndex, true)">&#9654; Start Scenario</button>
+          <button class="btn-sm" id="presPlayBtn" onclick="presTogglePlay()">&#9654; Play Story</button>
           <button class="btn-sm" onclick="presNext()">Next &#9654;</button>
         </div>
-        <div style="font-size:12px;color:var(--muted);font-family:var(--mono);" id="presNote">Animation slowed slightly for readability · Press Esc to exit</div>
+        <div class="pres-progress" id="presProgress"></div>
+        <div style="font-size:11px;color:var(--muted);font-family:var(--mono);" id="presNote">Space: Play · ←/→: Step · H: Clean · Esc: Exit</div>
       </div>
 
       <!-- Lower Split: Categorized Scenarios | Live Decision Inspector -->
@@ -681,8 +757,9 @@
 
     <!-- TAB 2: BEFORE / AFTER COMPARE MODE -->
     <section class="tab" id="tab-compare">
-      <div class="compare-banner">
-        <strong>Isolated Comparison Simulation:</strong> Demonstrates how CHAMBER changes outcomes using synthetic mock data only — no real upstream services are modified.
+      <div class="compare-banner" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div><strong>Isolated Comparison Simulation:</strong> Deliberately unprotected mock baseline vs. CHAMBER — no real upstream services are modified.</div>
+        <button class="btn-sm primary" onclick="playCompareAnim()">&#9654; Replay Animation</button>
       </div>
       <div class="filter-bar" id="compareChips"></div>
       <div class="compare-grid" id="compareGrid"></div>
@@ -773,9 +850,19 @@
           <svg width="100%" height="196" viewBox="0 0 540 196" id="histSvg"></svg>
         </div>
       </div>
-      <div class="card">
-        <div class="card-title"><span>Most Frequently Requested Tools / Methods</span><span class="card-title-muted">PostgreSQL audit_logs</span></div>
-        <div id="topToolsBox"></div>
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-title"><span>Request Activity Timeline (Last 30 Minutes)</span><span class="card-title-muted">PostgreSQL audit_logs</span></div>
+        <svg width="100%" height="150" viewBox="0 0 640 150" id="timelineSvg"></svg>
+      </div>
+      <div class="charts-grid">
+        <div class="card">
+          <div class="card-title"><span>Most Requested MCP Tools</span><span class="card-title-muted">Actual tool / method names</span></div>
+          <div id="topToolsBox"></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Most Requested Endpoints</span><span class="card-title-muted">HTTP route paths</span></div>
+          <div id="topEndpointsBox"></div>
+        </div>
       </div>
     </section>
 
@@ -972,45 +1059,89 @@ function inspectStage(idx) {
   document.getElementById('pillarInspector').style.display = 'block';
 }
 
-/* Presentation Mode */
+/* Presentation Mode (Preview-Only on Open — NEVER auto-executes requests!) */
+function renderPresProgress() {
+  const el = document.getElementById('presProgress');
+  if (!el) return;
+  el.innerHTML = GUIDED_STORY.map((_, i) =>
+    `<div class="pres-dot ${i === presIndex ? 'active' : (i < presIndex ? 'done' : '')}" onclick="runPresStep(${i}, false)" title="Step ${i+1}"></div>`
+  ).join('');
+}
+function setPresAspect(mode, btn) {
+  document.body.classList.remove('aspect-45', 'aspect-916');
+  if (mode === '45') document.body.classList.add('aspect-45');
+  if (mode === '916') document.body.classList.add('aspect-916');
+  btn.parentElement.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  setTimeout(() => window.chamber3D && window.chamber3D.resize(), 120);
+}
+function toggleCleanRecording() {
+  const on = document.body.classList.toggle('clean-recording');
+  document.getElementById('cleanRecBtn').classList.toggle('active', on);
+  setTimeout(() => window.chamber3D && window.chamber3D.resize(), 80);
+}
 function togglePresentationMode() {
   const on = document.body.classList.toggle('presentation-mode');
   document.getElementById('presentBtn').textContent = on ? '✕ Exit Presentation' : '⛶ Presentation Mode';
   if (on) {
     showTab('overview', document.querySelector('[data-tab=overview]'));
     presIndex = 0;
-    runPresStep(0);
+    runPresStep(0, false); // Preview only! Zero DB writes until user clicks Start Scenario or Play Story.
   } else {
     presStopPlay();
+    document.body.classList.remove('clean-recording', 'aspect-45', 'aspect-916');
   }
-  setTimeout(() => window.chamber3D && window.chamber3D.resize(), 120);
+  setTimeout(() => window.chamber3D && window.chamber3D.resize(), 140);
 }
 
-async function runPresStep(i) {
+const PRES_TARGETS = {
+  hitl_pause: ['delete_user', 'Mock user #42', 'payments-agent-01'],
+  sql_cte_delete: ['query_db', 'WITH d AS (DELETE FROM orders...)', 'eng-1'],
+  sql_rewrite_pii: ['query_db', 'SELECT * FROM orders WHERE 1=1', 'eng-1'],
+  loop_429: ['read_weather', 'Repeated loop exceeding cap', 'loop-agent'],
+  rug_pull: ['tools/list', 'Mutated read_weather description', 'eng-1'],
+  opa_intern: ['query_db', 'Role intern denied by OPA', 'intern-1']
+};
+
+async function runPresStep(i, execute = false) {
   presIndex = (i + GUIDED_STORY.length) % GUIDED_STORY.length;
   const s = GUIDED_STORY[presIndex];
   document.getElementById('presTitle').textContent = s.title;
-  document.getElementById('presSub').textContent = s.sub;
+  document.getElementById('presSub').textContent = execute ? s.sub : `${s.sub} (Preview — click Start Scenario to run live)`;
   document.getElementById('presStepBadge').textContent = `DEMO 0${presIndex + 1} / 0${GUIDED_STORY.length}`;
-  await runCase(s.case);
+  const t = PRES_TARGETS[s.case] || ['tools/call', 'Synthetic demo', 'demo-agent'];
+  document.getElementById('prcTool').textContent = t[0];
+  document.getElementById('prcTarget').textContent = t[1];
+  document.getElementById('prcReq').textContent = t[2];
+  renderPresProgress();
+  if (execute) await runCase(s.case);
 }
-function presNext() { runPresStep(presIndex + 1); }
-function presPrev() { runPresStep(presIndex - 1); }
+function presNext() { runPresStep(presIndex + 1, true); }
+function presPrev() { runPresStep(presIndex - 1, true); }
 function presStopPlay() {
   if (presTimer) { clearInterval(presTimer); presTimer = null; }
   const b = document.getElementById('presPlayBtn');
-  if (b) b.textContent = '▶ Play Guided Story';
+  if (b) b.textContent = '▶ Play Story';
 }
 function presTogglePlay() {
   if (presTimer) { presStopPlay(); return; }
   document.getElementById('presPlayBtn').textContent = '❚❚ Pause';
-  presTimer = setInterval(() => presNext(), 4600);
+  runPresStep(presIndex, true);
+  presTimer = setInterval(() => presNext(), 4800);
 }
 document.addEventListener('keydown', e => {
+  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target && e.target.tagName) || '');
   if (e.key === 'Escape') {
     if (document.getElementById('stage3dWrap').classList.contains('expanded')) toggleExpand3D();
     else if (document.body.classList.contains('presentation-mode')) togglePresentationMode();
+    return;
   }
+  if (!document.body.classList.contains('presentation-mode') || inInput) return;
+  if (e.key === ' ') { e.preventDefault(); presTogglePlay(); }
+  else if (e.key === 'ArrowRight') presNext();
+  else if (e.key === 'ArrowLeft') presPrev();
+  else if (e.key === 'h' || e.key === 'H') toggleCleanRecording();
+  else if (e.key >= '1' && e.key <= '6') runPresStep(Number(e.key) - 1, true);
 });
 
 /* Decision Banner */
@@ -1042,7 +1173,7 @@ function updateDecisionBanner(status, stoppedAt, explanation, elapsedMs) {
     sub.textContent = explanation || 'Passed all active security stages.';
   }
   code.textContent = `HTTP ${status}`;
-  lat.textContent = elapsedMs ? `Measured ${elapsedMs} ms` : '';
+  lat.textContent = elapsedMs ? `Client round-trip ${elapsedMs} ms` : '';
 }
 
 function paintPipeline(stoppedAt, status) {
@@ -1163,7 +1294,19 @@ async function copyLastCurl() {
   } catch (e) {}
 }
 
-/* Compare Mode */
+/* Compare Mode (Animated Side-by-Side) */
+let cmpAnimTimers = [];
+function playCompareAnim() {
+  cmpAnimTimers.forEach(t => clearTimeout(t));
+  cmpAnimTimers = [];
+  const nodes = document.querySelectorAll('#compareGrid .cmp-node');
+  nodes.forEach(n => n.classList.remove('lit'));
+  [0, 1, 2].forEach(step => {
+    cmpAnimTimers.push(setTimeout(() => {
+      document.querySelectorAll(`#compareGrid .cmp-node[data-step="${step}"]`).forEach(n => n.classList.add('lit'));
+    }, step * 650 + 120));
+  });
+}
 function renderCompare() {
   document.getElementById('compareChips').innerHTML = COMPARE_SCENARIOS.map(s =>
     `<button class="chip-btn ${s.key === activeCompareKey ? 'active' : ''}" onclick="activeCompareKey='${s.key}';renderCompare()">${s.label}</button>`
@@ -1171,27 +1314,28 @@ function renderCompare() {
   const s = COMPARE_SCENARIOS.find(x => x.key === activeCompareKey) || COMPARE_SCENARIOS[0];
   document.getElementById('compareGrid').innerHTML = `
     <div class="cmp-col without">
-      <div class="cmp-head" style="color:#FDA4AF;">✕ Without CHAMBER</div>
+      <div class="cmp-head" style="color:#FDA4AF;">✕ Without CHAMBER (Unprotected Mock)</div>
       <div class="cmp-flow">
-        <div class="cmp-node">${escHtml(s.without[0])}</div>
+        <div class="cmp-node" data-step="0">${escHtml(s.without[0])}</div>
         <div class="cmp-arrow">↓</div>
-        <div class="cmp-node">${escHtml(s.without[1])}</div>
+        <div class="cmp-node" data-step="1">${escHtml(s.without[1])}</div>
         <div class="cmp-arrow">↓</div>
-        <div class="cmp-node danger">${escHtml(s.without[2])}</div>
+        <div class="cmp-node danger" data-step="2">${escHtml(s.without[2])}</div>
       </div>
       <div class="cmp-outcome">${escHtml(s.withoutNote)}</div>
     </div>
     <div class="cmp-col with">
       <div class="cmp-head" style="color:#6EE7B7;">✓ With CHAMBER</div>
       <div class="cmp-flow">
-        <div class="cmp-node">${escHtml(s.with[0])}</div>
+        <div class="cmp-node" data-step="0">${escHtml(s.with[0])}</div>
         <div class="cmp-arrow">↓</div>
-        <div class="cmp-node guard">${escHtml(s.with[1])}</div>
+        <div class="cmp-node guard" data-step="1">${escHtml(s.with[1])}</div>
         <div class="cmp-arrow">↓</div>
-        <div class="cmp-node safe">${escHtml(s.with[2])}</div>
+        <div class="cmp-node safe" data-step="2">${escHtml(s.with[2])}</div>
       </div>
       <div class="cmp-outcome">${escHtml(s.withNote)}</div>
     </div>`;
+  playCompareAnim();
 }
 
 /* Approvals (Redesigned Cards) */
@@ -1207,10 +1351,13 @@ function setHitlFilter(f, btn) {
 }
 function renderHitlCards() {
   const list = allHitlRows.filter(t => hitlFilter === 'ALL' || t.status === hitlFilter);
-  const validP = allHitlRows.filter(t => t.status === 'PENDING').length;
-  const expP = allHitlRows.filter(t => t.status === 'EXPIRED').length;
-  document.getElementById('hitlSummary').textContent = `${validP} valid pending · ${expP} expired · ${allHitlRows.length} shown`;
-  document.getElementById('hitlGrid').innerHTML = list.map(t => `
+  const c = (lastOverview && lastOverview.counts) || {};
+  document.getElementById('hitlSummary').textContent =
+    `Showing ${list.length} of ${c.hitl_total ?? allHitlRows.length} total · Pending ${c.hitl_pending ?? 0} · Consumed ${c.hitl_consumed ?? 0} · Expired ${c.hitl_expired ?? 0} · Denied ${c.hitl_denied ?? 0}`;
+  document.getElementById('hitlGrid').innerHTML = list.map(t => {
+    const argsJson = t.args_preview && Object.keys(t.args_preview).length ? JSON.stringify(t.args_preview, null, 2) : '';
+    const targetTxt = t.args_preview && t.args_preview.user_id ? `Mock user #${t.args_preview.user_id}` : 'See payload hash';
+    return `
     <div class="hitl-card ${t.status}">
       <div class="hitl-card-top">
         <span class="pill ${t.status}">${t.status === 'PENDING' ? 'APPROVAL REQUIRED' : t.status}</span>
@@ -1220,14 +1367,18 @@ function renderHitlCards() {
       </div>
       <div class="hitl-title">${escHtml(t.tool_name)}</div>
       <div class="hitl-meta">
+        <span>Target</span><span><strong>${escHtml(targetTxt)}</strong></span>
         <span>Requested by</span><span class="mono">${escHtml(t.subject)}</span>
         <span>Tenant</span><span class="mono">${escHtml(t.tenant_id || 'acme')}</span>
+        <span>Approval state</span><span class="mono">${escHtml(t.status)}</span>
+        <span>Exec state</span><span class="mono">${escHtml(t.execution_state || '—')}</span>
         <span>Scope</span><span>Single-use (caller + payload hash)</span>
         <span>Reason</span><span>${escHtml(t.reason || 'High-risk tool policy')}</span>
         ${t.reviewed_by ? `<span>Reviewed by</span><span class="mono">${escHtml(t.reviewed_by)}</span>` : ''}
       </div>
+      ${argsJson ? `<details open><summary style="cursor:pointer;font-size:11.5px;color:var(--cyan);">Sanitised request arguments</summary><pre style="margin-top:5px;max-height:80px;padding:7px;">${highlightJSON(t.args_preview)}</pre></details>` : ''}
       <details>
-        <summary style="cursor:pointer;font-size:11.5px;color:var(--cyan);">Inspect binding &amp; ticket ID</summary>
+        <summary style="cursor:pointer;font-size:11.5px;color:var(--muted);">Inspect binding &amp; ticket ID</summary>
         <div class="hitl-details" style="margin-top:6px;">
           ticket_id: ${escHtml(t.id)}<br>
           payload_sha256: ${escHtml(t.payload_hash)}<br>
@@ -1240,10 +1391,10 @@ function renderHitlCards() {
              <button class="action-btn approve" onclick="hitlAction('${t.id}','approve_exec')">Approve &amp; Execute Once</button>
            </div>`
         : (t.status === 'CONSUMED'
-          ? `<div class="demo-replay-note"><span>Execution completed — approval consumed.</span><button class="action-btn replay" onclick="hitlAction('${t.id}','replay')">Demo: Replay (403)</button></div>`
+          ? `<div class="demo-replay-note"><span>Approval consumed (verify upstream outcome in Audit History).</span><button class="action-btn replay" onclick="hitlAction('${t.id}','replay')">Demo: Replay (403)</button></div>`
           : '')}
-    </div>
-  `).join('') || '<div style="color:var(--muted);font-size:13px;padding:12px 0;">No approval tickets match this filter.</div>';
+    </div>`;
+  }).join('') || '<div style="color:var(--muted);font-size:13px;padding:12px 0;">No approval tickets match this filter.</div>';
 }
 
 /* Audit Trail (Expandable Row Inspector) */
@@ -1321,6 +1472,7 @@ function renderCharts(ov) {
   ).join('');
 
   const buckets = m.buckets || [];
+  const intervalLabels = ['≤1ms','1–5','5–10','10–25','25–50','50–100','100–250','250–500','0.5–1s'];
   const vals = buckets.map(b => logScale ? Math.log10(b.count + 1) : b.count);
   const maxV = Math.max(0.01, ...vals);
   const bw = 44, gap = 12, startX = 24;
@@ -1331,7 +1483,7 @@ function renderCharts(ov) {
     const y = 156 - h;
     bars += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="4" fill="#22D3EE" opacity="0.88"/>`;
     bars += `<text x="${x + bw/2}" y="${y - 5}" text-anchor="middle" fill="#E2E8F0" font-size="10.5" font-family="monospace">${b.count}</text>`;
-    bars += `<text x="${x + bw/2}" y="176" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="monospace">${b.le}</text>`;
+    bars += `<text x="${x + bw/2}" y="176" text-anchor="middle" fill="#94A3B8" font-size="9.5" font-family="monospace">${intervalLabels[i] || b.le}</text>`;
   });
   document.getElementById('histSvg').innerHTML = bars;
 
@@ -1341,6 +1493,31 @@ function renderCharts(ov) {
   document.getElementById('m-p99').textContent = pct.p99.toFixed(1) + 'ms';
   document.getElementById('m-avg').textContent = pct.avg.toFixed(1) + 'ms';
 
+  // Request Activity Timeline (last 30 minutes from Postgres)
+  const tl = ov.timeline || [];
+  const tlEl = document.getElementById('timelineSvg');
+  if (tl.length === 0) {
+    tlEl.innerHTML = `<text x="320" y="80" text-anchor="middle" fill="#94A3B8" font-size="12" font-family="monospace">No requests logged in the last 30 minutes — run a scenario to populate.</text>`;
+  } else {
+    const maxTot = Math.max(1, ...tl.map(p => p.allow + p.block + p.hitl));
+    const slotW = Math.min(54, Math.max(18, 560 / tl.length));
+    const x0 = 40;
+    let svg = '';
+    tl.forEach((p, idx) => {
+      const x = x0 + idx * slotW + 4;
+      const bw2 = Math.max(10, slotW - 10);
+      const hAllow = (p.allow / maxTot) * 96;
+      const hBlock = (p.block / maxTot) * 96;
+      const hHitl = (p.hitl / maxTot) * 96;
+      let y = 118;
+      if (hAllow > 0) { y -= hAllow; svg += `<rect x="${x}" y="${y}" width="${bw2}" height="${hAllow}" fill="#10B981" rx="2"/>`; }
+      if (hBlock > 0) { y -= hBlock; svg += `<rect x="${x}" y="${y}" width="${bw2}" height="${hBlock}" fill="#F43F5E" rx="2"/>`; }
+      if (hHitl > 0)  { y -= hHitl;  svg += `<rect x="${x}" y="${y}" width="${bw2}" height="${hHitl}" fill="#F59E0B" rx="2"/>`; }
+      svg += `<text x="${x + bw2/2}" y="136" text-anchor="middle" fill="#94A3B8" font-size="9.5" font-family="monospace">${escHtml(p.time)}</text>`;
+    });
+    tlEl.innerHTML = svg;
+  }
+
   const tools = ov.top_tools || [];
   const maxT = Math.max(1, ...tools.map(t => t.count));
   document.getElementById('topToolsBox').innerHTML = tools.map(t => `
@@ -1349,7 +1526,17 @@ function renderCharts(ov) {
       <div class="tool-bar-track"><div class="tool-bar-fill" style="width:${Math.max(4, (t.count / maxT) * 100)}%;"></div></div>
       <span class="mono" style="text-align:right;color:var(--muted);">${t.count}</span>
     </div>
-  `).join('') || '<div style="color:var(--muted);font-size:12.5px;">No audit data yet.</div>';
+  `).join('') || '<div style="color:var(--muted);font-size:12.5px;">No MCP tool calls logged yet since upgrade — run a scenario to record real tool names.</div>';
+
+  const eps = ov.top_endpoints || [];
+  const maxE = Math.max(1, ...eps.map(t => t.count));
+  document.getElementById('topEndpointsBox').innerHTML = eps.map(t => `
+    <div class="tool-bar-row">
+      <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(t.name)}</span>
+      <div class="tool-bar-track"><div class="tool-bar-fill" style="width:${Math.max(4, (t.count / maxE) * 100)}%;background:linear-gradient(90deg,#A78BFA,#22D3EE);"></div></div>
+      <span class="mono" style="text-align:right;color:var(--muted);">${t.count}</span>
+    </div>
+  `).join('') || '<div style="color:var(--muted);font-size:12.5px;">No endpoint records yet.</div>';
 }
 
 /* Settings */
@@ -1702,15 +1889,20 @@ async function initChamber3D() {
     } else if (mode === 'pause') {
       p.targetEmissive = 0xf59e0b; p.targetIntensity = 1.05; p.targetPool = 0.6;
       p.ringMat.color.setHex(0xf59e0b); p.poolMat.color.setHex(0xf59e0b); p.edges.material.color.setHex(0xf59e0b);
+    } else if (mode === 'skipped') {
+      p.targetEmissive = 0x1e293b; p.targetIntensity = 0.04; p.targetPool = 0.04;
+      p.baseMat.opacity = 0.28; p.edges.material.opacity = 0.16; p.ringMat.opacity = 0.18;
+      p.ringMat.color.setHex(0x475569); p.poolMat.color.setHex(0x1e293b); p.edges.material.color.setHex(0x475569);
     } else {
       p.targetEmissive = 0x22d3ee; p.targetIntensity = 0.16; p.targetPool = 0.18;
+      p.baseMat.opacity = 0.9; p.edges.material.opacity = 0.45; p.ringMat.opacity = 0.55;
       p.ringMat.color.setHex(0x22d3ee); p.poolMat.color.setHex(0x22d3ee); p.edges.material.color.setHex(0x22d3ee);
     }
   }
 
   function triggerPacket(stoppedAt, status) {
     const stopIdx = Math.max(0, ORDER_3D.indexOf(stoppedAt));
-    pillars.forEach((_, i) => setPillarState(i, 'idle'));
+    pillars.forEach((_, i) => setPillarState(i, i > stopIdx ? 'skipped' : 'idle'));
     const maxT = (status >= 200 && status < 300 && status !== 202) ? 1.0 : (stopIdx + 1) / 9;
     const isBlock = status >= 400, isPause = status === 202;
     const hex = isBlock ? 0xf43f5e : (isPause ? 0xf59e0b : 0x10b981);
@@ -1728,12 +1920,28 @@ async function initChamber3D() {
     dotEl.style.background = color; dotEl.style.boxShadow = `0 0 10px ${color}`;
   }
 
+  // Auto-fit distance so ALL nodes (AI Agent -> 8 stages -> MCP Tool, width ~21.8 units) fit every viewport!
+  function fitDistance() {
+    const w = wrap.clientWidth || 640, h = wrap.clientHeight || 320;
+    const aspect = w / Math.max(1, h);
+    const vFovRad = (camera.fov * Math.PI) / 180;
+    const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+    const halfWidth = 11.4; // AI Agent (-9.1 - 1.2) to MCP Tool (+9.1 + 1.2) + breathing room
+    const distH = halfWidth / Math.max(0.2, Math.tan(hFovRad / 2));
+    const distV = 4.6 / Math.max(0.2, Math.tan(vFovRad / 2));
+    return Math.min(46, Math.max(13.5, distH, distV));
+  }
   function setView(mode, btn) {
-    document.querySelectorAll('.hud3d-btn').forEach(b => { if (b.textContent !== 'Auto-Orbit' && !b.id.includes('expand')) b.classList.remove('active'); });
+    document.querySelectorAll('.hud3d-btn').forEach(b => { if (b.textContent !== 'Auto-Orbit' && b.textContent !== 'Reset View' && !b.id.includes('expand')) b.classList.remove('active'); });
     if (btn) btn.classList.add('active');
-    if (mode === 'overview') cameraTarget = { pos: new THREE.Vector3(0, 4.9, 14.4), look: new THREE.Vector3(0, 0.35, 0) };
-    if (mode === 'side')     cameraTarget = { pos: new THREE.Vector3(-11.4, 2.8, 9.6), look: new THREE.Vector3(0.4, 0.4, 0) };
-    if (mode === 'top')      cameraTarget = { pos: new THREE.Vector3(0, 16.5, 4.6), look: new THREE.Vector3(0, 0, 0) };
+    const d = fitDistance();
+    if (mode === 'overview') cameraTarget = { pos: new THREE.Vector3(0, d * 0.28, d), look: new THREE.Vector3(0, 0.35, 0) };
+    if (mode === 'side')     cameraTarget = { pos: new THREE.Vector3(-d * 0.65, d * 0.22, d * 0.72), look: new THREE.Vector3(0.4, 0.4, 0) };
+    if (mode === 'top')      cameraTarget = { pos: new THREE.Vector3(0, d * 1.05, d * 0.28), look: new THREE.Vector3(0, 0, 0) };
+  }
+  function resetView() {
+    controls.autoRotate = false; autoOrbit = false;
+    setView('overview');
   }
   function toggleOrbit(btn) {
     autoOrbit = !autoOrbit; controls.autoRotate = autoOrbit; controls.autoRotateSpeed = 1.0;
@@ -1741,8 +1949,15 @@ async function initChamber3D() {
   }
   function resize() {
     const w = wrap.clientWidth || 640, h = wrap.clientHeight || 320;
-    camera.aspect = w / h; camera.updateProjectionMatrix();
+    camera.aspect = w / h;
+    controls.maxDistance = 58;
+    camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    const d = fitDistance();
+    if (!autoOrbit) {
+      camera.position.set(0, d * 0.28, d);
+      controls.target.set(0, 0.35, 0);
+    }
   }
   resize();
   window.addEventListener('resize', resize);
@@ -1835,7 +2050,7 @@ async function initChamber3D() {
     renderer.render(scene, camera);
   }
   requestAnimationFrame(animate);
-  window.chamber3D = { triggerPacket, setView, toggleOrbit, resize };
+  window.chamber3D = { triggerPacket, setView, resetView, toggleOrbit, resize };
 }
 
 initChamber3D();

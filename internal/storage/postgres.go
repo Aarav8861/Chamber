@@ -3,10 +3,14 @@
 package storage
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Aarav8861/Chamber/internal/auth"
@@ -170,10 +174,41 @@ func (w *statusCapturingWriter) Flush() {
 	}
 }
 
-// AuditMiddleware asynchronously records every request's outcome and latency to PostgreSQL.
+// extractMCPTarget peeks at JSON-RPC bodies (without consuming r.Body) to record
+// the real MCP method (e.g. tools/call) and tool name (e.g. delete_user) in audit_logs.
+func extractMCPTarget(r *http.Request) (mcpMethod, toolName string) {
+	if r.Method != http.MethodPost || r.Body == nil {
+		return r.Method, r.URL.Path
+	}
+	const maxPeek = 2 << 20 // 2 MiB
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxPeek))
+	if err != nil {
+		return r.Method, r.URL.Path
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+
+	var env struct {
+		Method string `json:"method"`
+		Params struct {
+			Name string `json:"name"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil || strings.TrimSpace(env.Method) == "" {
+		return r.Method, r.URL.Path
+	}
+	mcpMethod = strings.TrimSpace(env.Method)
+	toolName = strings.TrimSpace(env.Params.Name)
+	if toolName == "" {
+		toolName = mcpMethod
+	}
+	return mcpMethod, toolName
+}
+
+// AuditMiddleware asynchronously records every request's outcome, MCP tool, and latency to PostgreSQL.
 func AuditMiddleware(logger *AuditLogger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		mcpMethod, toolName := extractMCPTarget(r)
 		sw := &statusCapturingWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(sw, r)
 
@@ -185,15 +220,20 @@ func AuditMiddleware(logger *AuditLogger, next http.Handler) http.Handler {
 			decision = "HITL_PAUSE"
 		}
 
+		reason := http.StatusText(sw.status)
+		if r.URL.Path != "" {
+			reason = reason + " · " + r.Method + " " + r.URL.Path
+		}
+
 		logger.Log(AuditEntry{
 			TenantID:   id.TenantID,
 			Subject:    id.Subject,
 			Role:       id.Role,
-			Method:     r.Method,
-			ToolName:   r.URL.Path,
+			Method:     mcpMethod,
+			ToolName:   toolName,
 			Decision:   decision,
 			StatusCode: sw.status,
-			Reason:     http.StatusText(sw.status),
+			Reason:     reason,
 			LatencyMS:  float64(time.Since(start).Microseconds()) / 1000.0,
 		})
 	})

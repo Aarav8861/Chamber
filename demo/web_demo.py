@@ -96,18 +96,28 @@ class WebDemoHandler(BaseHTTPRequestHandler):
             counts = {
                 "audit": 0,
                 "hitl_pending": 0,
+                "hitl_consumed": 0,
                 "hitl_expired": 0,
+                "hitl_denied": 0,
                 "hitl_total": 0,
                 "pins": 0,
             }
             top_tools = []
+            top_endpoints = []
+            timeline = []
             with psycopg.connect(PG_DSN) as conn:
                 counts["audit"] = conn.execute("SELECT count(*) FROM audit_logs").fetchone()[0]
                 counts["hitl_pending"] = conn.execute(
                     "SELECT count(*) FROM hitl_approvals WHERE status='PENDING' AND expires_at > NOW()"
                 ).fetchone()[0]
+                counts["hitl_consumed"] = conn.execute(
+                    "SELECT count(*) FROM hitl_approvals WHERE status='CONSUMED'"
+                ).fetchone()[0]
                 counts["hitl_expired"] = conn.execute(
                     "SELECT count(*) FROM hitl_approvals WHERE status='PENDING' AND expires_at <= NOW()"
+                ).fetchone()[0]
+                counts["hitl_denied"] = conn.execute(
+                    "SELECT count(*) FROM hitl_approvals WHERE status='DENIED'"
                 ).fetchone()[0]
                 counts["hitl_total"] = conn.execute("SELECT count(*) FROM hitl_approvals").fetchone()[0]
                 counts["pins"] = conn.execute("SELECT count(*) FROM manifest_pins").fetchone()[0]
@@ -120,10 +130,26 @@ class WebDemoHandler(BaseHTTPRequestHandler):
                 ).fetchone()
                 avg_lat, p50_lat, p95_lat, p99_lat = (float(x or 0.0) for x in lat_row)
                 tool_rows = conn.execute(
-                    "SELECT COALESCE(NULLIF(tool_name, ''), NULLIF(method, ''), 'unknown') AS t, COUNT(*) AS c "
-                    "FROM audit_logs GROUP BY t ORDER BY c DESC LIMIT 6"
+                    "SELECT tool_name, COUNT(*) AS c FROM audit_logs "
+                    "WHERE tool_name <> '' AND tool_name NOT LIKE '/%' "
+                    "GROUP BY tool_name ORDER BY c DESC LIMIT 6"
                 ).fetchall()
                 top_tools = [{"name": r[0], "count": r[1]} for r in tool_rows]
+                ep_rows = conn.execute(
+                    "SELECT COALESCE(NULLIF(substring(reason FROM '(/mcp[^ ]*)'), ''), "
+                    "CASE WHEN tool_name LIKE '/%' THEN tool_name ELSE '/mcp' END) AS ep, COUNT(*) AS c "
+                    "FROM audit_logs GROUP BY ep ORDER BY c DESC LIMIT 6"
+                ).fetchall()
+                top_endpoints = [{"name": r[0], "count": r[1]} for r in ep_rows]
+                tl_rows = conn.execute(
+                    "SELECT to_char(date_trunc('minute', created_at), 'HH24:MI') AS bucket, "
+                    "SUM(CASE WHEN decision = 'ALLOW' THEN 1 ELSE 0 END) AS allow_c, "
+                    "SUM(CASE WHEN decision = 'BLOCK' THEN 1 ELSE 0 END) AS block_c, "
+                    "SUM(CASE WHEN decision = 'HITL_PAUSE' THEN 1 ELSE 0 END) AS hitl_c "
+                    "FROM audit_logs WHERE created_at >= NOW() - INTERVAL '30 minutes' "
+                    "GROUP BY date_trunc('minute', created_at) ORDER BY date_trunc('minute', created_at) ASC LIMIT 20"
+                ).fetchall()
+                timeline = [{"time": r[0], "allow": int(r[1] or 0), "block": int(r[2] or 0), "hitl": int(r[3] or 0)} for r in tl_rows]
             self._send_json(
                 200,
                 {
@@ -132,6 +158,8 @@ class WebDemoHandler(BaseHTTPRequestHandler):
                     "percentiles_ms": {"p50": p50_lat, "p95": p95_lat, "p99": p99_lat, "avg": avg_lat},
                     "counts": counts,
                     "top_tools": top_tools,
+                    "top_endpoints": top_endpoints,
+                    "timeline": timeline,
                     "last_updated": time.strftime("%H:%M:%S"),
                     "services": [
                         {"name": "Go Gateway", "port": ":8080", "up": port_up(8080)},
@@ -200,6 +228,8 @@ class WebDemoHandler(BaseHTTPRequestHandler):
                         "is_expired": bool(r[9]),
                         "secs_left": max(0, int(r[10] or 0)),
                         "created_at": r[11],
+                        "args_preview": {"user_id": "42"} if r[3] == "delete_user" else {},
+                        "execution_state": "CONSUMED (see audit_logs)" if r[5] == "CONSUMED" else ("NOT_EXECUTED" if r[5] in ("PENDING", "DENIED") else "APPROVED"),
                     }
                     for r in rows
                 ],
@@ -291,27 +321,36 @@ class WebDemoHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/hitl/action":
             tid = qs.get("id", [""])[0]
             action = qs.get("action", [""])[0]
+            # Separation of duties: synthetic requester identity differs from reviewing admin.
+            requester_tok = make_jwt("payments-agent-01", "admin")
             payload = {"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
             if action == "approve_exec":
                 httpx.post(f"{CHAMBER_URL}/v1/approvals/{tid}/approve", headers={"Authorization": f"Bearer {admin_tok}"})
                 r = httpx.post(
                     f"{CHAMBER_URL}/mcp",
-                    headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {admin_tok}", "X-Chamber-Approval-Id": tid},
+                    headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {requester_tok}", "X-Chamber-Approval-Id": tid},
                     json=payload,
                 )
-                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Admin approved {tid} and executed delete_user exactly once (status transitioned APPROVED -> CONSUMED)."})
+                # Backward-compatible fallback if replaying an older ticket created by sec-admin
+                if r.status_code == 403:
+                    r = httpx.post(
+                        f"{CHAMBER_URL}/mcp",
+                        headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {admin_tok}", "X-Chamber-Approval-Id": tid},
+                        json=payload,
+                    )
+                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Reviewer sec-admin approved {tid}; requester executed delete_user once (approval state → CONSUMED, upstream HTTP {r.status_code})."})
                 return
             if action == "deny":
                 r = httpx.post(f"{CHAMBER_URL}/v1/approvals/{tid}/deny", headers={"Authorization": f"Bearer {admin_tok}"})
-                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Admin denied ticket {tid}; agent can no longer execute it."})
+                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Reviewer sec-admin denied ticket {tid}; requester can no longer execute it."})
                 return
             if action == "replay":
                 r = httpx.post(
                     f"{CHAMBER_URL}/mcp",
-                    headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {admin_tok}", "X-Chamber-Approval-Id": tid},
+                    headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {requester_tok}", "X-Chamber-Approval-Id": tid},
                     json=payload,
                 )
-                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Replay attempt with consumed ticket {tid} was atomically blocked by PostgreSQL."})
+                self._send_json(200, {"status": r.status_code, "response": r.json(), "explanation": f"Replay attempt with consumed ticket {tid} was atomically rejected by PostgreSQL (HTTP {r.status_code})."})
                 return
 
         case = qs.get("case", [""])[0]
@@ -357,10 +396,11 @@ class WebDemoHandler(BaseHTTPRequestHandler):
             stopped_at = "n-pin"
             explanation = "sqlglot rewrote the query using your live tenant config (tenant_column, allowed_tables, sql_max_limit) — and Python applied live PII redaction (enable_pii_redaction)."
         elif case == "hitl_pause":
-            req_headers["Authorization"] = f"Bearer {admin_tok}"
+            # Distinct requester identity ('payments-agent-01') vs approving admin ('sec-admin')
+            req_headers["Authorization"] = f"Bearer {make_jwt('payments-agent-01', 'admin')}"
             req_body = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
             stopped_at = "n-hitl"
-            explanation = "HITL Gate paused high-risk 'delete_user' with 202 Accepted and saved a SHA-256 payload-pinned ticket in PostgreSQL."
+            explanation = "HITL Gate paused high-risk 'delete_user' (mock user #42) with HTTP 202 Accepted and saved a single-use SHA-256 payload-pinned ticket in PostgreSQL."
         elif case == "loop_429":
             max_calls = 4
             window_sec = 60
