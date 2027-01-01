@@ -11,7 +11,7 @@
 
 ![CHAMBER 3D Security Pipeline Dashboard](docs/chamber-3d-dashboard.png)
 
-> **Status note:** CHAMBER is an independent open-source engineering project built to explore MCP agent security and gateway architecture. It has **not** undergone an independent third-party security audit and does not yet publish reproducible load benchmarks.
+> **Status note:** CHAMBER is an independent open-source engineering project built to explore MCP agent security and gateway architecture. It has **not** undergone an independent third-party security audit. Local single-machine micro-benchmarks are reported below; multi-VU load benchmarks are pending.
 
 ---
 
