@@ -173,67 +173,136 @@ class WebDemoHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/audit":
+            qs = parse_qs(parsed.query)
+            page = max(1, int(qs.get("page", ["1"])[0]))
+            limit = min(200, max(10, int(qs.get("limit", ["50"])[0])))
+            decision_f = qs.get("decision", ["ALL"])[0]
+            tool_f = qs.get("tool", [""])[0].strip()
+            q_f = qs.get("q", [""])[0].strip()
+            offset = (page - 1) * limit
+
+            where = ["TRUE"]
+            params: list = []
+            if decision_f and decision_f != "ALL":
+                where.append("decision = %s")
+                params.append(decision_f)
+            if tool_f:
+                where.append("(tool_name = %s OR method = %s)")
+                params.extend([tool_f, tool_f])
+            if q_f:
+                like = f"%{q_f}%"
+                where.append("(CAST(id AS TEXT) ILIKE %s OR subject ILIKE %s OR role ILIKE %s OR tool_name ILIKE %s OR method ILIKE %s OR reason ILIKE %s OR CAST(status_code AS TEXT) ILIKE %s)")
+                params.extend([like] * 7)
+            where_sql = " AND ".join(where)
+
             with psycopg.connect(PG_DSN) as conn:
+                total = conn.execute(f"SELECT count(*) FROM audit_logs WHERE {where_sql}", params).fetchone()[0]
                 rows = conn.execute(
-                    "SELECT id, tenant_id, subject, role, method, tool_name, decision, status_code, reason, latency_ms, "
-                    "to_char(created_at, 'HH24:MI:SS'), to_char(created_at, 'YYYY-MM-DD HH24:MI:SS TZ') "
-                    "FROM audit_logs ORDER BY id DESC LIMIT 100"
+                    f"SELECT id, tenant_id, subject, role, method, tool_name, decision, status_code, reason, latency_ms, "
+                    f"to_char(created_at AT TIME ZONE 'UTC', 'HH24:MI:SS'), to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS \"UTC\"') "
+                    f"FROM audit_logs WHERE {where_sql} ORDER BY id DESC LIMIT %s OFFSET %s",
+                    [*params, limit, offset],
                 ).fetchall()
-            self._send_json(
-                200,
-                [
-                    {
-                        "id": r[0],
-                        "tenant_id": r[1],
-                        "subject": r[2],
-                        "role": r[3],
-                        "method": r[4],
-                        "tool_name": r[5],
-                        "decision": r[6],
-                        "status_code": r[7],
-                        "reason": r[8],
-                        "latency_ms": r[9],
-                        "created_at": r[10],
-                        "full_ts": r[11],
-                    }
-                    for r in rows
-                ],
-            )
+            items = [
+                {
+                    "id": r[0],
+                    "tenant_id": r[1],
+                    "subject": r[2],
+                    "role": r[3],
+                    "method": r[4],
+                    "tool_name": r[5],
+                    "is_legacy": bool(r[5] and r[5].startswith("/")),
+                    "decision": r[6],
+                    "status_code": r[7],
+                    "reason": r[8],
+                    "reason_code": (r[8] or "").split(" · ")[0] if r[8] else "",
+                    "latency_ms": r[9],
+                    "created_at": r[10],
+                    "full_ts": r[11],
+                }
+                for r in rows
+            ]
+            self._send_json(200, {"items": items, "total": total, "page": page, "limit": limit, "pages": max(1, (total + limit - 1) // limit)})
             return
 
         if parsed.path == "/api/hitl":
+            qs = parse_qs(parsed.query)
+            page = max(1, int(qs.get("page", ["1"])[0]))
+            limit = min(100, max(10, int(qs.get("limit", ["24"])[0])))
+            status_f = qs.get("status", ["ALL"])[0]
+            offset = (page - 1) * limit
+
+            where_sql = "TRUE"
+            if status_f == "PENDING":
+                where_sql = "status = 'PENDING' AND expires_at > NOW()"
+            elif status_f == "EXPIRED":
+                where_sql = "status = 'PENDING' AND expires_at <= NOW()"
+            elif status_f in ("CONSUMED", "DENIED", "APPROVED"):
+                where_sql = f"status = '{status_f}'"
+
             with psycopg.connect(PG_DSN) as conn:
+                total = conn.execute(f"SELECT count(*) FROM hitl_approvals WHERE {where_sql}").fetchone()[0]
                 rows = conn.execute(
-                    "SELECT id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by, "
-                    "to_char(expires_at, 'YYYY-MM-DD HH24:MI:SS'), "
-                    "(status = 'PENDING' AND expires_at <= NOW()) AS is_expired, "
-                    "EXTRACT(EPOCH FROM (expires_at - NOW()))::INT AS secs_left, "
-                    "to_char(created_at, 'YYYY-MM-DD HH24:MI:SS') "
-                    "FROM hitl_approvals ORDER BY created_at DESC LIMIT 40"
+                    f"SELECT id, tenant_id, subject, tool_name, payload_hash, status, reason, reviewed_by, "
+                    f"to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS \"UTC\"'), "
+                    f"(status = 'PENDING' AND expires_at <= NOW()) AS is_expired, "
+                    f"EXTRACT(EPOCH FROM (expires_at - NOW()))::INT AS secs_left, "
+                    f"to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS \"UTC\"'), "
+                    f"created_at "
+                    f"FROM hitl_approvals WHERE {where_sql} ORDER BY created_at DESC LIMIT %s OFFSET %s",
+                    (limit, offset),
                 ).fetchall()
-            self._send_json(
-                200,
-                [
-                    {
-                        "id": r[0],
-                        "tenant_id": r[1],
-                        "subject": r[2],
-                        "tool_name": r[3],
-                        "payload_hash": r[4],
-                        "status": "EXPIRED" if r[9] else r[5],
-                        "raw_status": r[5],
-                        "reason": r[6],
-                        "reviewed_by": r[7],
-                        "expires_at": r[8],
-                        "is_expired": bool(r[9]),
-                        "secs_left": max(0, int(r[10] or 0)),
-                        "created_at": r[11],
-                        "args_preview": {"user_id": "42"} if r[3] == "delete_user" else {},
-                        "execution_state": "CONSUMED (see audit_logs)" if r[5] == "CONSUMED" else ("NOT_EXECUTED" if r[5] in ("PENDING", "DENIED") else "APPROVED"),
-                    }
-                    for r in rows
-                ],
-            )
+                items = []
+                for r in rows:
+                    eff_status = "EXPIRED" if r[9] else r[5]
+                    exec_status = "NOT_EXECUTED"
+                    exec_http = None
+                    exec_audit_id = None
+                    exec_time = None
+                    replay_blocks = 0
+                    if eff_status == "CONSUMED":
+                        exec_row = conn.execute(
+                            "SELECT id, status_code, to_char(created_at AT TIME ZONE 'UTC', 'HH24:MI:SS \"UTC\"') "
+                            "FROM audit_logs WHERE subject = %s AND tool_name = %s AND decision = 'ALLOW' "
+                            "AND created_at >= %s ORDER BY id ASC LIMIT 1",
+                            (r[2], r[3], r[12]),
+                        ).fetchone()
+                        if exec_row:
+                            exec_status = "SUCCEEDED"
+                            exec_audit_id, exec_http, exec_time = exec_row[0], exec_row[1], exec_row[2]
+                        else:
+                            exec_status = "UNKNOWN"
+                        replay_blocks = conn.execute(
+                            "SELECT count(*) FROM audit_logs WHERE subject = %s AND tool_name = %s AND decision = 'BLOCK' "
+                            "AND status_code = 403 AND created_at >= %s",
+                            (r[2], r[3], r[12]),
+                        ).fetchone()[0]
+                    elif eff_status == "APPROVED":
+                        exec_status = "IN_PROGRESS"
+                    items.append(
+                        {
+                            "id": r[0],
+                            "tenant_id": r[1],
+                            "subject": r[2],
+                            "tool_name": r[3],
+                            "payload_hash": r[4],
+                            "status": eff_status,
+                            "raw_status": r[5],
+                            "reason": r[6],
+                            "reviewed_by": r[7],
+                            "expires_at": r[8],
+                            "is_expired": bool(r[9]),
+                            "secs_left": max(0, int(r[10] or 0)),
+                            "created_at": r[11],
+                            "args_preview": {"user_id": "42"} if r[3] == "delete_user" else {},
+                            "execution_state": exec_status,
+                            "execution_http_status": exec_http,
+                            "execution_audit_id": exec_audit_id,
+                            "execution_time": exec_time,
+                            "replay_blocks": replay_blocks,
+                        }
+                    )
+            self._send_json(200, {"items": items, "total": total, "page": page, "limit": limit, "pages": max(1, (total + limit - 1) // limit)})
             return
 
         if parsed.path == "/api/pins":
@@ -321,8 +390,8 @@ class WebDemoHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/hitl/action":
             tid = qs.get("id", [""])[0]
             action = qs.get("action", [""])[0]
-            # Separation of duties: synthetic requester identity differs from reviewing admin.
-            requester_tok = make_jwt("payments-agent-01", "admin")
+            # Separation of duties: least-privilege agent role differs from reviewing admin.
+            requester_tok = make_jwt("payments-agent-01", "agent")
             payload = {"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
             if action == "approve_exec":
                 httpx.post(f"{CHAMBER_URL}/v1/approvals/{tid}/approve", headers={"Authorization": f"Bearer {admin_tok}"})
@@ -331,7 +400,13 @@ class WebDemoHandler(BaseHTTPRequestHandler):
                     headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {requester_tok}", "X-Chamber-Approval-Id": tid},
                     json=payload,
                 )
-                # Backward-compatible fallback if replaying an older ticket created by sec-admin
+                # Backward-compatible fallback for older tickets created before role='agent'
+                if r.status_code == 403:
+                    r = httpx.post(
+                        f"{CHAMBER_URL}/mcp",
+                        headers={"Origin": "http://localhost:3000", "Authorization": f"Bearer {make_jwt('payments-agent-01', 'admin')}", "X-Chamber-Approval-Id": tid},
+                        json=payload,
+                    )
                 if r.status_code == 403:
                     r = httpx.post(
                         f"{CHAMBER_URL}/mcp",
@@ -396,8 +471,8 @@ class WebDemoHandler(BaseHTTPRequestHandler):
             stopped_at = "n-pin"
             explanation = "sqlglot rewrote the query using your live tenant config (tenant_column, allowed_tables, sql_max_limit) — and Python applied live PII redaction (enable_pii_redaction)."
         elif case == "hitl_pause":
-            # Distinct requester identity ('payments-agent-01') vs approving admin ('sec-admin')
-            req_headers["Authorization"] = f"Bearer {make_jwt('payments-agent-01', 'admin')}"
+            # Distinct least-privilege requester ('payments-agent-01', role='agent') vs approving admin ('sec-admin')
+            req_headers["Authorization"] = f"Bearer {make_jwt('payments-agent-01', 'agent')}"
             req_body = {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "delete_user", "arguments": {"user_id": "42"}}}
             stopped_at = "n-hitl"
             explanation = "HITL Gate paused high-risk 'delete_user' (mock user #42) with HTTP 202 Accepted and saved a single-use SHA-256 payload-pinned ticket in PostgreSQL."

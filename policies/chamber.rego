@@ -16,6 +16,22 @@ allow if {
 	input.identity.role == "admin"
 }
 
+# Least-privilege AI agent role: can invoke read/query/search/list tools and submit
+# delete_user requests (which are still gated by HITL human approval before execution).
+# Agents can NEVER approve/deny HITL tickets or access /v1/admin/*.
+allow if {
+	input.method == "tools/call"
+	input.identity.role == "agent"
+	some prefix in ["read_", "query_", "search_", "list_"]
+	startswith(input.tool, prefix)
+}
+
+allow if {
+	input.method == "tools/call"
+	input.identity.role == "agent"
+	input.tool == "delete_user"
+}
+
 # Engineers can invoke read/query/search/list tools (never delete/drop tools).
 allow if {
 	input.method == "tools/call"

@@ -161,6 +161,7 @@ func (a *AuditLogger) worker(ctx context.Context) {
 type statusCapturingWriter struct {
 	http.ResponseWriter
 	status int
+	buf    bytes.Buffer
 }
 
 func (w *statusCapturingWriter) WriteHeader(code int) {
@@ -168,10 +169,63 @@ func (w *statusCapturingWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
+func (w *statusCapturingWriter) Write(p []byte) (int, error) {
+	const maxCapture = 2048
+	if w.buf.Len() < maxCapture {
+		rem := maxCapture - w.buf.Len()
+		if len(p) > rem {
+			w.buf.Write(p[:rem])
+		} else {
+			w.buf.Write(p)
+		}
+	}
+	return w.ResponseWriter.Write(p)
+}
+
 func (w *statusCapturingWriter) Flush() {
 	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
 	}
+}
+
+func classifyAuditReason(status int, bodySnippet, method, path string) string {
+	lower := strings.ToLower(bodySnippet)
+	var code string
+	switch status {
+	case http.StatusUnauthorized:
+		code = "AUTHENTICATION_REQUIRED"
+	case http.StatusConflict:
+		code = "MANIFEST_CHANGED"
+	case http.StatusTooManyRequests:
+		code = "RATE_LIMIT_EXCEEDED"
+	case http.StatusAccepted:
+		code = "APPROVAL_REQUIRED"
+	case http.StatusBadRequest:
+		code = "INVALID_REQUEST"
+	case http.StatusForbidden:
+		switch {
+		case strings.Contains(lower, "consumed") || strings.Contains(lower, "replay"):
+			code = "APPROVAL_ALREADY_CONSUMED"
+		case strings.Contains(lower, "expired"):
+			code = "APPROVAL_EXPIRED"
+		case strings.Contains(lower, "approval") || strings.Contains(lower, "ticket"):
+			code = "APPROVAL_VALIDATION_FAILED"
+		case strings.Contains(lower, "sql") || strings.Contains(lower, "unicode") || strings.Contains(lower, "injection") || strings.Contains(lower, "redaction"):
+			code = "DATA_POLICY_VIOLATION"
+		default:
+			code = "POLICY_DENIED"
+		}
+	default:
+		if status >= http.StatusOK && status < http.StatusMultipleChoices {
+			code = "REQUEST_ALLOWED"
+		} else {
+			code = http.StatusText(status)
+		}
+	}
+	if path != "" {
+		return code + " · " + method + " " + path
+	}
+	return code
 }
 
 // extractMCPTarget peeks at JSON-RPC bodies (without consuming r.Body) to record
@@ -220,10 +274,7 @@ func AuditMiddleware(logger *AuditLogger, next http.Handler) http.Handler {
 			decision = "HITL_PAUSE"
 		}
 
-		reason := http.StatusText(sw.status)
-		if r.URL.Path != "" {
-			reason = reason + " · " + r.Method + " " + r.URL.Path
-		}
+		reason := classifyAuditReason(sw.status, sw.buf.String(), r.Method, r.URL.Path)
 
 		logger.Log(AuditEntry{
 			TenantID:   id.TenantID,

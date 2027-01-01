@@ -267,17 +267,37 @@
   body.presentation-mode.clean-recording .hud3d-btns,
   body.presentation-mode.clean-recording .hud3d-bottom,
   body.presentation-mode.clean-recording #presNote,
-  body.presentation-mode.clean-recording #presAspectBtns { display: none !important; }
-  body.presentation-mode.aspect-45 .main { max-width: 720px; }
-  body.presentation-mode.aspect-45 .stage3d-wrap { height: 320px; }
+  body.presentation-mode.clean-recording #presAspectBtns,
+  body.presentation-mode.clean-recording #cleanRecBtn,
+  body.presentation-mode.clean-recording #exitPresBtn,
+  body.presentation-mode.clean-recording .pres-bar { display: none !important; }
+  body.presentation-mode.clean-recording .main { padding-bottom: 18px; }
+  body.presentation-mode.aspect-45 .main { max-width: 1000px; padding: 20px 36px 86px; }
+  body.presentation-mode.aspect-45 .pres-title { font-size: 44px; }
+  body.presentation-mode.aspect-45 .pres-sub { font-size: 21px; }
+  body.presentation-mode.aspect-45 .stage3d-wrap { height: 420px; }
+  body.presentation-mode.aspect-45 .decision-banner { padding: 18px 22px; }
+  body.presentation-mode.aspect-45 .db-title { font-size: 24px; }
+  body.presentation-mode.aspect-45 .db-sub { font-size: 16px; }
+  body.presentation-mode.aspect-45 .pnode .pname { font-size: 11px; white-space: normal; line-height: 1.15; }
   body.presentation-mode.aspect-45 .pres-req-card,
   body.presentation-mode.aspect-916 .pres-req-card {
-    display: block; margin-top: 10px; background: var(--card); border: 1px solid var(--border);
-    border-radius: 11px; padding: 14px 16px;
+    display: block; margin-top: 12px; background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 20px;
   }
+  body.presentation-mode.aspect-45 .pres-req-card { font-size: 18px; }
   body.presentation-mode.aspect-916 .main { max-width: 460px; }
   body.presentation-mode.aspect-916 .stage3d-wrap { height: 240px; }
   body.presentation-mode.aspect-916 .pipe-wrap { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  .lifecycle-strip { display: none; margin-top: 10px; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; background: #0B1222; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: 12.5px; }
+  body.presentation-mode .lifecycle-strip.visible { display: flex; }
+  .lc-step { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-weight: 600; background: rgba(255,255,255,.04); border: 1px solid var(--border); color: var(--muted); }
+  .lc-step.pause { background: var(--amber-bg); border-color: rgba(245,158,11,.5); color: #FCD34D; }
+  .lc-step.ok { background: var(--emerald-bg); border-color: rgba(16,185,129,.5); color: #6EE7B7; }
+  .lc-step.block { background: var(--crimson-bg); border-color: rgba(244,63,94,.5); color: #FDA4AF; }
+  .pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 12px; color: var(--muted); }
+  .pager-btns { display: flex; gap: 6px; align-items: center; }
 
   .pres-progress { display: flex; align-items: center; gap: 5px; }
   .pres-dot { width: 22px; height: 5px; border-radius: 99px; background: #1E2C4A; cursor: pointer; transition: .15s; }
@@ -559,15 +579,15 @@
             <button class="chip-btn" onclick="setPresAspect('916', this)">9:16 Mobile</button>
           </div>
           <button class="chip-btn" id="cleanRecBtn" onclick="toggleCleanRecording()" title="Shortcut: H">Clean Mode (H)</button>
-          <button class="btn-sm" onclick="togglePresentationMode()">&#10005; Exit</button>
+          <button class="btn-sm" id="exitPresBtn" onclick="togglePresentationMode()">&#10005; Exit</button>
         </div>
       </div>
 
       <!-- Presentation Mode Headline -->
       <div class="pres-headline">
         <div>
-          <h1 class="pres-title" id="presTitle">Human approval required</h1>
-          <div class="pres-sub" id="presSub">Preview — an AI agent wants to delete mock user #42. Click Start Scenario to run live.</div>
+          <h1 class="pres-title" id="presTitle">Can an AI agent delete a user?</h1>
+          <div class="pres-sub" id="presSub">Watch how CHAMBER evaluates a high-risk request. Press Start Scenario to begin.</div>
         </div>
         <div class="pres-step-badge" id="presStepBadge">DEMO 01 / 06</div>
       </div>
@@ -631,14 +651,23 @@
         </div>
       </div>
 
+      <!-- Approval Lifecycle Timeline (Presentation Mode) -->
+      <div class="lifecycle-strip" id="lifecycleStrip">
+        <span class="lc-step" id="lcReq">1. Approval requested</span>
+        <span style="color:var(--muted);">→</span>
+        <span class="lc-step" id="lcExec">2. Approved &amp; executed once</span>
+        <span style="color:var(--muted);">→</span>
+        <span class="lc-step" id="lcReplay">3. Replay rejected (403)</span>
+      </div>
+
       <!-- Extra Request Context Card for 4:5 LinkedIn & 9:16 Mobile Presentation Layouts -->
       <div class="pres-req-card" id="presReqCard">
-        <div style="font-size:11px;font-weight:700;color:var(--cyan);letter-spacing:.06em;margin-bottom:6px;">ACTIVE TOOL REQUEST (SYNTHETIC)</div>
-        <div style="display:grid;grid-template-columns:110px 1fr;gap:5px 10px;font-size:13.5px;">
+        <div style="font-size:11px;font-weight:700;color:var(--cyan);letter-spacing:.06em;margin-bottom:6px;" id="prcHeader">SCENARIO PREVIEW (SYNTHETIC)</div>
+        <div style="display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:inherit;">
           <span style="color:var(--muted);">Tool</span><span class="mono" id="prcTool">delete_user</span>
           <span style="color:var(--muted);">Target</span><span id="prcTarget">Mock user #42</span>
-          <span style="color:var(--muted);">Requester</span><span class="mono" id="prcReq">payments-agent-01</span>
-          <span style="color:var(--muted);">Reviewer</span><span class="mono">sec-admin (separate identity)</span>
+          <span style="color:var(--muted);">Requester</span><span class="mono" id="prcReq">payments-agent-01 (agent)</span>
+          <span style="color:var(--muted);">Reviewer</span><span class="mono">sec-admin (admin)</span>
         </div>
       </div>
 
@@ -780,6 +809,7 @@
           <button class="chip-btn" onclick="setHitlFilter('DENIED', this)">Denied</button>
         </div>
         <div class="hitl-grid" id="hitlGrid"></div>
+        <div class="pager" id="hitlPager"></div>
       </div>
     </section>
 
@@ -787,15 +817,15 @@
     <section class="tab" id="tab-audit">
       <div class="card">
         <div class="card-title">
-          <span>Audit Trail (PostgreSQL <code>audit_logs</code>)</span>
+          <span>Audit Trail (PostgreSQL <code>audit_logs</code> · UTC timestamps)</span>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <a class="btn-sm" href="/api/audit/export?format=csv" style="text-decoration:none;">Export CSV</a>
             <a class="btn-sm" href="/api/audit/export?format=json" target="_blank" style="text-decoration:none;">Export JSON</a>
           </div>
         </div>
         <div class="filter-bar">
-          <input id="auditSearch" placeholder="Search subject, role, tool, reason, or HTTP status..." oninput="renderAuditFull()">
-          <select id="auditToolFilter" onchange="renderAuditFull()"><option value="">All tools</option></select>
+          <input id="auditSearch" placeholder="Search ID, subject, role, tool, reason code, or HTTP status..." oninput="auditPage=1;loadAudit()">
+          <select id="auditToolFilter" onchange="auditPage=1;loadAudit()"><option value="">All tools</option></select>
           <button class="chip-btn active" onclick="setAuditFilter('ALL', this)">All</button>
           <button class="chip-btn" onclick="setAuditFilter('ALLOW', this)">Allow</button>
           <button class="chip-btn" onclick="setAuditFilter('BLOCK', this)">Block</button>
@@ -803,10 +833,11 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>ID</th><th>Tenant</th><th>Subject</th><th>Role</th><th>Tool</th><th>Decision</th><th>HTTP</th><th>Duration</th><th>Time</th></tr></thead>
+            <thead><tr><th>ID</th><th>Tenant</th><th>Subject</th><th>Role</th><th>Tool</th><th>Decision</th><th>HTTP</th><th>Duration</th><th>UTC</th></tr></thead>
             <tbody id="fullAuditBody"></tbody>
           </table>
         </div>
+        <div class="pager" id="auditPager"></div>
       </div>
     </section>
 
@@ -987,10 +1018,15 @@ let allHitlRows = [];
 let lastOverview = null;
 let auditFilter = 'ALL';
 let hitlFilter = 'ALL';
+let auditPage = 1;
+let hitlPage = 1;
+let auditMeta = { total: 0, page: 1, limit: 50, pages: 1 };
+let hitlMeta = { total: 0, page: 1, limit: 24, pages: 1 };
 let logScale = false;
 let presIndex = 0;
 let presTimer = null;
 let activeCompareKey = 'hitl';
+let requestInFlight = false;
 
 function escHtml(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -1103,11 +1139,34 @@ const PRES_TARGETS = {
   opa_intern: ['query_db', 'Role intern denied by OPA', 'intern-1']
 };
 
+function setPresHeadline(title, sub, cardHeader) {
+  document.getElementById('presTitle').textContent = title;
+  document.getElementById('presSub').textContent = sub;
+  if (cardHeader) document.getElementById('prcHeader').textContent = cardHeader;
+}
+function updateLifecycle(stage) {
+  const strip = document.getElementById('lifecycleStrip');
+  const r = document.getElementById('lcReq'), e = document.getElementById('lcExec'), p = document.getElementById('lcReplay');
+  if (!stage) { strip.classList.remove('visible'); return; }
+  strip.classList.add('visible');
+  r.className = 'lc-step pause';
+  e.className = (stage === 'exec' || stage === 'replay') ? 'lc-step ok' : 'lc-step';
+  p.className = stage === 'replay' ? 'lc-step block' : 'lc-step';
+}
+
 async function runPresStep(i, execute = false) {
   presIndex = (i + GUIDED_STORY.length) % GUIDED_STORY.length;
   const s = GUIDED_STORY[presIndex];
-  document.getElementById('presTitle').textContent = s.title;
-  document.getElementById('presSub').textContent = execute ? s.sub : `${s.sub} (Preview — click Start Scenario to run live)`;
+  if (execute) {
+    setPresHeadline(s.title, s.sub, 'ACTIVE TOOL REQUEST (SYNTHETIC)');
+  } else {
+    setPresHeadline(
+      s.case === 'hitl_pause' ? 'Can an AI agent delete a user?' : s.title,
+      'Watch how CHAMBER evaluates this request. Press Start Scenario to begin.',
+      'SCENARIO PREVIEW (SYNTHETIC)'
+    );
+    updateLifecycle('');
+  }
   document.getElementById('presStepBadge').textContent = `DEMO 0${presIndex + 1} / 0${GUIDED_STORY.length}`;
   const t = PRES_TARGETS[s.case] || ['tools/call', 'Synthetic demo', 'demo-agent'];
   document.getElementById('prcTool').textContent = t[0];
@@ -1228,33 +1287,63 @@ async function toggleFullDemo() {
 }
 
 async function runCase(name) {
-  highlightCase(name === 'reset_demo' ? '' : name);
-  const res = await fetch('/api/run?case=' + encodeURIComponent(name), {method:'POST'});
-  const data = await res.json();
-  lastReqObj = data.request || null;
-  document.getElementById('reqBox').innerHTML = highlightJSON(data.request);
-  document.getElementById('respBox').innerHTML = highlightJSON(data.response);
-  const badge = document.getElementById('statusBadge');
-  badge.textContent = 'HTTP ' + data.status;
-  badge.className = 'pill ' + (data.status === 202 ? 'HITL_PAUSE' : (data.status >= 400 ? 'BLOCK' : 'ALLOW'));
-  document.getElementById('req-summary').textContent = (data.request && data.request.method) || name;
-  document.getElementById('trace-meta').textContent = `${data.elapsed_ms} ms`;
-  document.getElementById('explainBox').innerHTML = '<strong>Decision explanation:</strong> ' + escHtml(data.explanation || '');
-  updateDecisionBanner(data.status, data.stopped_at, data.explanation, data.elapsed_ms);
-  paintPipeline(data.stopped_at, data.status);
+  if (requestInFlight) return;
+  requestInFlight = true;
+  const startBtn = document.getElementById('presRunBtn');
+  if (startBtn) startBtn.disabled = true;
+  try {
+    highlightCase(name === 'reset_demo' ? '' : name);
+    const res = await fetch('/api/run?case=' + encodeURIComponent(name), {method:'POST'});
+    const data = await res.json();
+    lastReqObj = data.request || null;
+    document.getElementById('reqBox').innerHTML = highlightJSON(data.request);
+    document.getElementById('respBox').innerHTML = highlightJSON(data.response);
+    const badge = document.getElementById('statusBadge');
+    badge.textContent = 'HTTP ' + data.status;
+    badge.className = 'pill ' + (data.status === 202 ? 'HITL_PAUSE' : (data.status >= 400 ? 'BLOCK' : 'ALLOW'));
+    document.getElementById('req-summary').textContent = (data.request && data.request.method) || name;
+    document.getElementById('trace-meta').textContent = `${data.elapsed_ms} ms (client)`;
+    document.getElementById('explainBox').innerHTML = '<strong>Decision explanation:</strong> ' + escHtml(data.explanation || '');
+    updateDecisionBanner(data.status, data.stopped_at, data.explanation, data.elapsed_ms);
+    paintPipeline(data.stopped_at, data.status);
 
-  const inlineHitl = document.getElementById('presInlineHitl');
-  if (data.response && data.response.approval_id) {
-    lastHitlId = data.response.approval_id;
-    document.getElementById('hitlId').textContent = lastHitlId;
-    document.getElementById('hitlBar').style.display = 'block';
-    inlineHitl.style.display = 'flex';
-    inlineHitl.innerHTML = `<button class="action-btn approve" onclick="hitlAction('${lastHitlId}','approve_exec')">Approve Once</button><button class="action-btn deny" onclick="hitlAction('${lastHitlId}','deny')">Deny</button>`;
-  } else {
-    document.getElementById('hitlBar').style.display = 'none';
-    inlineHitl.style.display = 'none';
+    // Sync Presentation Mode headline with live outcome
+    if (name === 'hitl_pause' && data.status === 202) {
+      setPresHeadline('Human approval required', 'Execution is paused pending an authorised decision.', 'ACTIVE TOOL REQUEST (SYNTHETIC)');
+      updateLifecycle('req');
+    } else if (name === 'sql_cte_delete') {
+      setPresHeadline('Unsafe SQL blocked', 'Hidden DELETE inside a WITH CTE was stopped before reaching the DB.', 'ACTIVE TOOL REQUEST (SYNTHETIC)');
+      updateLifecycle('');
+    } else if (name === 'sql_rewrite_pii') {
+      setPresHeadline('Sensitive data redacted', 'Tenant isolation + LIMIT injected; leaked AWS key masked.', 'ACTIVE TOOL REQUEST (SYNTHETIC)');
+      updateLifecycle('');
+    } else if (name === 'loop_429') {
+      setPresHeadline('Runaway agent stopped', 'Atomic Redis Lua window enforced the cap with Retry-After.', 'ACTIVE TOOL REQUEST (SYNTHETIC)');
+      updateLifecycle('');
+    } else if (name === 'rug_pull') {
+      setPresHeadline('Tool definition changed', 'Canonical SHA-256 mismatch blocked the modified tool menu.', 'ACTIVE TOOL REQUEST (SYNTHETIC)');
+      updateLifecycle('');
+    } else if (name === 'opa_intern') {
+      setPresHeadline('Access denied by policy', 'Embedded OPA Rego v1 blocked intern access to query_db.', 'ACTIVE TOOL REQUEST (SYNTHETIC)');
+      updateLifecycle('');
+    }
+
+    const inlineHitl = document.getElementById('presInlineHitl');
+    if (data.response && data.response.approval_id) {
+      lastHitlId = data.response.approval_id;
+      document.getElementById('hitlId').textContent = lastHitlId;
+      document.getElementById('hitlBar').style.display = 'block';
+      inlineHitl.style.display = 'flex';
+      inlineHitl.innerHTML = `<button class="action-btn approve" onclick="hitlAction('${lastHitlId}','approve_exec')">Approve &amp; Execute Once</button><button class="action-btn deny" onclick="hitlAction('${lastHitlId}','deny')">Deny</button>`;
+    } else {
+      document.getElementById('hitlBar').style.display = 'none';
+      inlineHitl.style.display = 'none';
+    }
+    await refreshAll();
+  } finally {
+    requestInFlight = false;
+    if (startBtn) startBtn.disabled = false;
   }
-  await refreshAll();
 }
 
 async function hitlAction(id, action) {
@@ -1270,10 +1359,18 @@ async function hitlAction(id, action) {
   paintPipeline(stage, data.status);
   const inlineHitl = document.getElementById('presInlineHitl');
   if (action === 'approve_exec' && data.status === 200) {
+    setPresHeadline('Approved. Executed once.', 'The approval has been consumed and cannot be reused.', 'EXECUTED ONCE (CONSUMED)');
+    updateLifecycle('exec');
     document.getElementById('hitlBar').style.display = 'none';
     inlineHitl.innerHTML = `<button class="action-btn replay" onclick="hitlAction('${id}','replay')">Test Replay (403)</button>`;
     inlineHitl.style.display = 'flex';
-  } else if (action === 'deny' || action === 'replay') {
+  } else if (action === 'replay' && data.status >= 400) {
+    setPresHeadline('Replay blocked', 'The original approval can no longer be used.', 'REPLAY REJECTED (HTTP 403)');
+    updateLifecycle('replay');
+    document.getElementById('hitlBar').style.display = 'none';
+    inlineHitl.style.display = 'none';
+  } else if (action === 'deny') {
+    setPresHeadline('Request denied', 'Human reviewer rejected the high-risk action.', 'DENIED BY REVIEWER');
     document.getElementById('hitlBar').style.display = 'none';
     inlineHitl.style.display = 'none';
   }
@@ -1344,19 +1441,30 @@ function fmtCountdown(secs) {
   return `${m}m ${String(s).padStart(2, '0')}s`;
 }
 function setHitlFilter(f, btn) {
-  hitlFilter = f;
+  hitlFilter = f; hitlPage = 1;
   btn.parentElement.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
+  loadHitl();
+}
+async function loadHitl() {
+  const res = await fetch(`/api/hitl?status=${encodeURIComponent(hitlFilter)}&page=${hitlPage}&limit=24`).then(r => r.json());
+  allHitlRows = res.items || [];
+  hitlMeta = res;
   renderHitlCards();
 }
 function renderHitlCards() {
-  const list = allHitlRows.filter(t => hitlFilter === 'ALL' || t.status === hitlFilter);
+  const list = allHitlRows;
   const c = (lastOverview && lastOverview.counts) || {};
+  const start = hitlMeta.total ? ((hitlMeta.page - 1) * hitlMeta.limit + 1) : 0;
+  const end = Math.min(hitlMeta.total, hitlMeta.page * hitlMeta.limit);
   document.getElementById('hitlSummary').textContent =
-    `Showing ${list.length} of ${c.hitl_total ?? allHitlRows.length} total · Pending ${c.hitl_pending ?? 0} · Consumed ${c.hitl_consumed ?? 0} · Expired ${c.hitl_expired ?? 0} · Denied ${c.hitl_denied ?? 0}`;
+    `Showing ${start}–${end} of ${hitlMeta.total} matching (${c.hitl_total ?? 0} total: Pending ${c.hitl_pending ?? 0} · Consumed ${c.hitl_consumed ?? 0} · Expired ${c.hitl_expired ?? 0} · Denied ${c.hitl_denied ?? 0})`;
   document.getElementById('hitlGrid').innerHTML = list.map(t => {
     const argsJson = t.args_preview && Object.keys(t.args_preview).length ? JSON.stringify(t.args_preview, null, 2) : '';
     const targetTxt = t.args_preview && t.args_preview.user_id ? `Mock user #${t.args_preview.user_id}` : 'See payload hash';
+    const execTxt = t.execution_state === 'SUCCEEDED'
+      ? `SUCCEEDED · HTTP ${t.execution_http_status} · Audit #${t.execution_audit_id}${t.execution_time ? ' · ' + t.execution_time : ''}`
+      : (t.execution_state || 'NOT_EXECUTED');
     return `
     <div class="hitl-card ${t.status}">
       <div class="hitl-card-top">
@@ -1371,7 +1479,8 @@ function renderHitlCards() {
         <span>Requested by</span><span class="mono">${escHtml(t.subject)}</span>
         <span>Tenant</span><span class="mono">${escHtml(t.tenant_id || 'acme')}</span>
         <span>Approval state</span><span class="mono">${escHtml(t.status)}</span>
-        <span>Exec state</span><span class="mono">${escHtml(t.execution_state || '—')}</span>
+        <span>Exec state</span><span class="mono" style="color:${t.execution_state==='SUCCEEDED'?'#6EE7B7':'var(--muted)'};">${escHtml(execTxt)}</span>
+        ${t.replay_blocks > 0 ? `<span>Replay blocks</span><span class="mono" style="color:#FDA4AF;">${t.replay_blocks} blocked (403)</span>` : ''}
         <span>Scope</span><span>Single-use (caller + payload hash)</span>
         <span>Reason</span><span>${escHtml(t.reason || 'High-risk tool policy')}</span>
         ${t.reviewed_by ? `<span>Reviewed by</span><span class="mono">${escHtml(t.reviewed_by)}</span>` : ''}
@@ -1391,17 +1500,32 @@ function renderHitlCards() {
              <button class="action-btn approve" onclick="hitlAction('${t.id}','approve_exec')">Approve &amp; Execute Once</button>
            </div>`
         : (t.status === 'CONSUMED'
-          ? `<div class="demo-replay-note"><span>Approval consumed (verify upstream outcome in Audit History).</span><button class="action-btn replay" onclick="hitlAction('${t.id}','replay')">Demo: Replay (403)</button></div>`
+          ? `<div class="demo-replay-note"><span>Approval consumed.</span><button class="action-btn replay" onclick="hitlAction('${t.id}','replay')">Demo: Replay (403)</button></div>`
           : '')}
     </div>`;
   }).join('') || '<div style="color:var(--muted);font-size:13px;padding:12px 0;">No approval tickets match this filter.</div>';
+
+  document.getElementById('hitlPager').innerHTML = `
+    <span>Page ${hitlMeta.page} of ${hitlMeta.pages} (${hitlMeta.total} matching)</span>
+    <div class="pager-btns">
+      <button class="btn-sm" ${hitlMeta.page<=1?'disabled':''} onclick="hitlPage--;loadHitl()">&#9664; Previous</button>
+      <button class="btn-sm" ${hitlMeta.page>=hitlMeta.pages?'disabled':''} onclick="hitlPage++;loadHitl()">Next &#9654;</button>
+    </div>`;
 }
 
-/* Audit Trail (Expandable Row Inspector) */
+/* Audit Trail (Server-side Pagination + Structured Reason Codes + Expandable Row Inspector) */
 function setAuditFilter(f, btn) {
-  auditFilter = f;
+  auditFilter = f; auditPage = 1;
   btn.parentElement.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
+  loadAudit();
+}
+async function loadAudit() {
+  const q = (document.getElementById('auditSearch').value || '').trim();
+  const tool = document.getElementById('auditToolFilter').value;
+  const res = await fetch(`/api/audit?decision=${encodeURIComponent(auditFilter)}&tool=${encodeURIComponent(tool)}&q=${encodeURIComponent(q)}&page=${auditPage}&limit=50`).then(r => r.json());
+  allAuditRows = res.items || [];
+  auditMeta = res;
   renderAuditFull();
 }
 function toggleAuditRow(id) {
@@ -1409,21 +1533,15 @@ function toggleAuditRow(id) {
   if (el) el.style.display = el.style.display === 'table-row' ? 'none' : 'table-row';
 }
 function renderAuditFull() {
-  const q = (document.getElementById('auditSearch').value || '').toLowerCase();
-  const toolSel = document.getElementById('auditToolFilter').value;
-  const filtered = allAuditRows.filter(r => {
-    if (auditFilter !== 'ALL' && r.decision !== auditFilter) return false;
-    if (toolSel && (r.tool_name || r.method) !== toolSel) return false;
-    if (!q) return true;
-    return `${r.id} ${r.subject} ${r.role} ${r.tool_name} ${r.method} ${r.reason} ${r.status_code} ${r.decision}`.toLowerCase().includes(q);
-  });
-  document.getElementById('fullAuditBody').innerHTML = filtered.map(r => `
+  document.getElementById('fullAuditBody').innerHTML = allAuditRows.map(r => {
+    const toolLabel = r.is_legacy ? `<span style="color:var(--muted);" title="Legacy record before tool-level auditing">${escHtml(r.tool_name)} (legacy)</span>` : escHtml(r.tool_name || r.method || '—');
+    return `
     <tr class="expandable" onclick="toggleAuditRow(${r.id})">
       <td class="mono">${r.id}</td>
       <td class="mono">${escHtml(r.tenant_id || '—')}</td>
       <td class="mono">${escHtml(r.subject || '—')}</td>
       <td>${escHtml(r.role || '—')}</td>
-      <td class="mono">${escHtml(r.tool_name || r.method || '—')}</td>
+      <td class="mono">${toolLabel}</td>
       <td><span class="pill ${r.decision}">${r.decision}</span></td>
       <td class="mono">${r.status_code}</td>
       <td class="mono">${Number(r.latency_ms).toFixed(2)} ms</td>
@@ -1431,15 +1549,24 @@ function renderAuditFull() {
     </tr>
     <tr class="detail-row" id="audit-detail-${r.id}" style="display:none;">
       <td colspan="9">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;font-size:12px;">
-          <div><strong style="color:var(--muted);">Full Timestamp:</strong><br><span class="mono">${escHtml(r.full_ts || r.created_at)}</span></div>
-          <div><strong style="color:var(--muted);">Method / Tool:</strong><br><span class="mono">${escHtml(r.method || '—')} / ${escHtml(r.tool_name || '—')}</span></div>
-          <div><strong style="color:var(--muted);">Decision Reason:</strong><br>${escHtml(r.reason || 'Policy evaluated')}</div>
-          <div><strong style="color:var(--muted);">Outcome:</strong><br><span class="pill ${r.decision}">${r.decision}</span> <span class="mono">HTTP ${r.status_code}</span></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;font-size:12px;">
+          <div><strong style="color:var(--muted);">Full Timestamp (UTC):</strong><br><span class="mono">${escHtml(r.full_ts || r.created_at)}</span></div>
+          <div><strong style="color:var(--muted);">MCP Method / Tool:</strong><br><span class="mono">${escHtml(r.method || '—')} / ${escHtml(r.tool_name || '—')}</span></div>
+          <div><strong style="color:var(--muted);">Reason Code:</strong><br><span class="mono" style="color:var(--cyan);">${escHtml(r.reason_code || r.reason || '—')}</span></div>
+          <div><strong style="color:var(--muted);">Detail:</strong><br>${escHtml(r.reason || 'Policy evaluated')}</div>
         </div>
       </td>
-    </tr>
-  `).join('') || '<tr><td colspan="9" style="color:var(--muted);text-align:center;padding:18px;">No audit records match your filters.</td></tr>';
+    </tr>`;
+  }).join('') || '<tr><td colspan="9" style="color:var(--muted);text-align:center;padding:18px;">No audit records match your filters.</td></tr>';
+
+  const start = auditMeta.total ? ((auditMeta.page - 1) * auditMeta.limit + 1) : 0;
+  const end = Math.min(auditMeta.total, auditMeta.page * auditMeta.limit);
+  document.getElementById('auditPager').innerHTML = `
+    <span>Showing ${start}–${end} of ${auditMeta.total} matching records</span>
+    <div class="pager-btns">
+      <button class="btn-sm" ${auditMeta.page<=1?'disabled':''} onclick="auditPage--;loadAudit()">&#9664; Previous</button>
+      <button class="btn-sm" ${auditMeta.page>=auditMeta.pages?'disabled':''} onclick="auditPage++;loadAudit()">Next &#9654;</button>
+    </div>`;
 }
 
 /* Metrics Charts (Linear + Log Scale + Top Tools) */
@@ -1606,15 +1733,19 @@ async function testWebhook() {
 
 /* Refresh Loop */
 async function refreshAll() {
-  const [ov, audit, hitl, pins] = await Promise.all([
+  const q = (document.getElementById('auditSearch').value || '').trim();
+  const tool = document.getElementById('auditToolFilter').value;
+  const [ov, auditRes, hitlRes, pins] = await Promise.all([
     fetch('/api/overview').then(r => r.json()),
-    fetch('/api/audit').then(r => r.json()),
-    fetch('/api/hitl').then(r => r.json()),
+    fetch(`/api/audit?decision=${encodeURIComponent(auditFilter)}&tool=${encodeURIComponent(tool)}&q=${encodeURIComponent(q)}&page=${auditPage}&limit=50`).then(r => r.json()),
+    fetch(`/api/hitl?status=${encodeURIComponent(hitlFilter)}&page=${hitlPage}&limit=24`).then(r => r.json()),
     fetch('/api/pins').then(r => r.json())
   ]);
   lastOverview = ov;
-  allAuditRows = audit;
-  allHitlRows = hitl;
+  allAuditRows = auditRes.items || [];
+  auditMeta = auditRes;
+  allHitlRows = hitlRes.items || [];
+  hitlMeta = hitlRes;
 
   document.getElementById('kpi-total').textContent = ov.metrics.allow + ov.metrics.block + ov.metrics.hitl;
   document.getElementById('kpi-allow').textContent = ov.metrics.allow;
@@ -1623,7 +1754,7 @@ async function refreshAll() {
   document.getElementById('kpi-hitl-sub').textContent = `${ov.counts.hitl_expired || 0} expired · ${ov.counts.hitl_total || 0} total`;
   document.getElementById('kpi-lat').textContent = ov.avg_latency_ms.toFixed(1) + 'ms';
   document.getElementById('kpi-lat-sub').textContent = `p95 ${(ov.percentiles_ms?.p95 || 0).toFixed(1)} ms`;
-  document.getElementById('lastRefreshed').textContent = `Updated ${ov.last_updated || new Date().toLocaleTimeString()}`;
+  document.getElementById('lastRefreshed').textContent = `Updated ${ov.last_updated || new Date().toLocaleTimeString()} local`;
 
   document.getElementById('nav-audit-cnt').textContent = ov.counts.audit;
   document.getElementById('nav-hitl-cnt').textContent = ov.counts.hitl_pending;
@@ -1633,14 +1764,17 @@ async function refreshAll() {
     `<div class="svc-row"><span><span class="dot ${s.up?'up':'down'}"></span>${escHtml(s.name)}</span><span class="mono">${escHtml(s.port)}</span></div>`
   ).join('');
 
-  document.getElementById('recentAuditBody').innerHTML = audit.slice(0, 6).map(r =>
-    `<tr><td class="mono">${r.id}</td><td class="mono">${escHtml(r.subject||'—')}</td><td>${escHtml(r.role||'—')}</td><td class="mono">${escHtml(r.tool_name||r.method||'—')}</td><td><span class="pill ${r.decision}">${r.decision}</span></td><td class="mono">${r.status_code}</td><td class="mono">${Number(r.latency_ms).toFixed(2)}</td></tr>`
+  document.getElementById('recentAuditBody').innerHTML = allAuditRows.slice(0, 6).map(r =>
+    `<tr><td class="mono">${r.id}</td><td class="mono">${escHtml(r.subject||'—')}</td><td>${escHtml(r.role||'—')}</td><td class="mono">${r.is_legacy ? escHtml(r.tool_name)+' <span style="color:var(--muted);">(legacy)</span>' : escHtml(r.tool_name||r.method||'—')}</td><td><span class="pill ${r.decision}">${r.decision}</span></td><td class="mono">${r.status_code}</td><td class="mono">${Number(r.latency_ms).toFixed(2)}</td></tr>`
   ).join('');
 
-  // Populate tool dropdown filter cleanly without losing selection
+  // Populate tool dropdown filter cleanly from real MCP tools + endpoints
   const toolSelect = document.getElementById('auditToolFilter');
   const prevTool = toolSelect.value;
-  const uniqueTools = [...new Set(audit.map(r => r.tool_name || r.method).filter(Boolean))].sort();
+  const uniqueTools = [...new Set([
+    ...(ov.top_tools || []).map(x => x.name),
+    ...allAuditRows.map(r => r.tool_name || r.method)
+  ].filter(Boolean))].sort();
   toolSelect.innerHTML = '<option value="">All tools</option>' + uniqueTools.map(t => `<option value="${escHtml(t)}" ${t===prevTool?'selected':''}>${escHtml(t)}</option>`).join('');
 
   renderAuditFull();
